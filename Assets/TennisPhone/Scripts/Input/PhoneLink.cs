@@ -120,10 +120,19 @@ namespace TennisPhone
             StopServer();
         }
 
+        /// <summary>Vrai pour ne pas ouvrir le serveur des téléphones (essai automatique du jeu construit).</summary>
+        public static bool Offline;
+
         void StartServer()
         {
             Error = null;
             addresses.Clear();
+            if (Offline)
+            {
+                Error = "Téléphones coupés pour cet essai.";
+                return;
+            }
+
             addresses.AddRange(LanAddress.GetLanIPv4());
 
             if (addresses.Count == 0)

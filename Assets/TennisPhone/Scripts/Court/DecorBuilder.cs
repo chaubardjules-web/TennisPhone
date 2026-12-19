@@ -22,6 +22,9 @@ namespace TennisPhone
         /// <summary>Spectateurs assis dans les tribunes : ils sautent de joie à la fin d'un point.</summary>
         public readonly List<Transform> Spectators = new List<Transform>();
 
+        /// <summary>Bras levés du public, un objet par groupe : montrés seulement quand il s'exclame fort.</summary>
+        public readonly List<GameObject> CrowdArms = new List<GameObject>();
+
         /// <summary>Pancartes tenues par le public : elles se lèvent quand il s'exclame.</summary>
         public readonly List<Transform> Signs = new List<Transform>();
     }
@@ -319,6 +322,7 @@ namespace TennisPhone
                 if (group != null)
                 {
                     decor.Spectators.Add(group);
+                    decor.CrowdArms.Add(crowd[i].Arms);
                 }
             }
 
@@ -641,6 +645,28 @@ namespace TennisPhone
             cheerStrength = Mathf.Max(0.2f, strength);
             cheerDuration = CheerDuration * Mathf.Lerp(0.85f, 1.9f, Mathf.InverseLerp(1f, 3f, cheerStrength));
             cheering = true;
+
+            // Gros point : les bras se lèvent.
+            ShowArms(cheerStrength >= ArmsStrength);
+        }
+
+        /// <summary>Force d'exclamation à partir de laquelle le public lève les bras.</summary>
+        const float ArmsStrength = 1.9f;
+
+        bool armsShown;
+
+        void ShowArms(bool shown)
+        {
+            if (shown == armsShown)
+            {
+                return;
+            }
+
+            armsShown = shown;
+            foreach (GameObject arms in decor.CrowdArms)
+            {
+                arms.SetActive(shown);
+            }
         }
 
         /// <summary>Écourte l'exclamation en cours (la célébration a été passée, ou le point suivant commence).</summary>
@@ -679,6 +705,11 @@ namespace TennisPhone
                 float elapsed = time - cheerStart;
                 float cheer = elapsed / cheerDuration;
                 cheering = cheer < 1f;
+                if (cheer > 0.8f)
+                {
+                    ShowArms(false);
+                }
+
                 float fade = cheering ? Mathf.Clamp01((1f - cheer) * 2.5f) : 0f;
                 float jump = CheerHeight * Mathf.Min(cheerStrength, 2.6f) * fade;
                 for (int i = 0; i < seatHeights.Length; i++)

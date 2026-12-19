@@ -31,6 +31,11 @@ namespace TennisPhone
         /// <summary>Un téléphone qui ne donne plus de nouvelles depuis ce délai (s) laisse sa place à l'ordinateur.</summary>
         const float SeatGraceSeconds = 4f;
 
+        /// <summary>Durée (s) d'appui sur Échap, à l'accueil, pour quitter le jeu.</summary>
+        const float QuitHoldSeconds = 1f;
+
+        float quitHold;
+
         const float ResultsDelay = 2.4f;
 
         PhoneLink link;
@@ -751,6 +756,14 @@ namespace TennisPhone
                     if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
                     {
                         StartMatch();
+                    }
+
+                    // Échap maintenu une seconde : quitter le jeu (sans effet dans l'éditeur).
+                    quitHold = Input.GetKey(KeyCode.Escape) ? quitHold + Time.unscaledDeltaTime : 0f;
+                    if (quitHold > QuitHoldSeconds)
+                    {
+                        quitHold = 0f;
+                        Application.Quit();
                     }
 
                     break;

@@ -34,6 +34,11 @@ namespace TennisPhone
         const float TossPoseDuration = 2.2f;
         const float CelebrationDuration = 1.7f;
 
+        // Plan de coupe sur le public après un jeu gagné : la caméra quitte le court un instant,
+        // le temps de voir la tribune sauter et lever ses pancartes. Il se passe comme toute annonce.
+        const float CrowdShotDelay = 1.1f;
+        const float CrowdShotFieldOfView = 46f;
+
         // Cadrage en écran scindé : chaque moitié est plus haute que large, la caméra monte et s'ouvre.
         // Vues scindées. En double, la caméra recule pour montrer les deux partenaires ; en duel,
         // elle se rapproche de son joueur et le suit sur la largeur.
@@ -103,6 +108,12 @@ namespace TennisPhone
         int celebratingTeam = -1;
         float celebrationStart = -100f;
 
+        /// <summary>Instant (Time.time) où commence le plan sur le public ; négatif : aucun plan prévu.</summary>
+        float crowdShotAt = -1f;
+        int crowdShotTeam;
+        bool crowdShotStarted;
+        Confetti crowdConfetti;
+
         public Ambiance Ambiance => ambiance;
 
         /// <summary>Caméra de cette vue (0 ou 1) ; la seconde ne sert qu'en écran scindé.</summary>
@@ -157,6 +168,7 @@ namespace TennisPhone
             decorAnimator.Init(decor);
             effects = new HitEffects(main, court);
             confetti = new Confetti();
+            crowdConfetti = new Confetti();
 
             BuildBall();
             BuildMarks();
@@ -278,6 +290,7 @@ namespace TennisPhone
             }
 
             celebratingTeam = -1;
+            crowdShotAt = -1f;
             ballWasActive = false;
             bounceMark.gameObject.SetActive(false);
             faultCross.gameObject.SetActive(false);
@@ -385,6 +398,7 @@ namespace TennisPhone
             faultCross.gameObject.SetActive(false);
             ballTrail.Clear();
             celebratingTeam = -1;
+            crowdShotAt = -1f;
             decorAnimator.Calm();
         }
 
@@ -427,13 +441,47 @@ namespace TennisPhone
                 float z = (point.WinnerTeam == 0 ? -1f : 1f) * 7f;
                 confetti.Burst(new Vector3(0f, 6.5f, z), point.Result == ScoreEvent.Set ? 1f : 0.5f);
             }
+
+            if (point.Result == ScoreEvent.Game && !rally.Attract)
+            {
+                crowdShotAt = Time.time + CrowdShotDelay;
+                crowdShotTeam = point.WinnerTeam;
+                crowdShotStarted = false;
+            }
         }
 
         void OnPauseSkipped()
         {
             celebratingTeam = -1;
+            crowdShotAt = -1f;
             decorAnimator.Calm();
             confetti.Stop();
+            crowdConfetti.Stop();
+        }
+
+        /// <summary>Tribune du plan sur le public : celle de droite, que le soleil éclaire de face.</summary>
+        const float CrowdShotSide = 1f;
+
+        /// <summary>
+        /// Bout du court (-1 ou +1) que montre cette vue pendant le plan sur le public : celui du
+        /// camp qui vient de gagner le jeu ; en écran scindé, chaque vue regarde son propre bout.
+        /// </summary>
+        float CrowdShotEnd(int view)
+        {
+            int team = rally.ViewCount == 2 ? rally.ViewTeam(view) : crowdShotTeam;
+            return team == 0 ? -1f : 1f;
+        }
+
+        /// <summary>Cadre la tribune depuis le court. La caméra avance doucement vers le public.</summary>
+        void PlaceCrowdShot(Camera view, int index, float elapsed)
+        {
+            float side = CrowdShotSide;
+            float end = CrowdShotEnd(index);
+            var position = new Vector3(side * 3.4f, 1.15f, end * 10.5f);
+            var target = new Vector3(side * 10.4f, 1.75f, end * 5.2f);
+            Vector3 forward = (target - position).normalized;
+            view.fieldOfView = CrowdShotFieldOfView;
+            view.transform.SetPositionAndRotation(position + forward * (0.45f * elapsed), Quaternion.LookRotation(forward));
         }
 
         // ---------------------------------------------------------------- Chaque image
@@ -457,6 +505,7 @@ namespace TennisPhone
             UpdateAthletes(engine, deltaTime);
             effects.Update(deltaTime);
             confetti.Update(deltaTime);
+            crowdConfetti.Update(deltaTime);
             UpdateCameras(engine, deltaTime);
         }
 
@@ -671,8 +720,32 @@ namespace TennisPhone
             views[0].rect = split ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
             views[1].rect = new Rect(0.5f, 0f, 0.5f, 1f);
 
+            // Plan sur le public : seulement balle morte, après l'annonce du jeu.
+            if (crowdShotAt >= 0f && engine.CurrentPhase != MatchEngine.Phase.PointOver)
+            {
+                crowdShotAt = -1f;
+            }
+
+            bool crowdShot = crowdShotAt >= 0f && Time.time >= crowdShotAt;
+            if (crowdShot && !crowdShotStarted)
+            {
+                crowdShotStarted = true;
+                decorAnimator.Cheer(3f);
+                confetti.Burst(new Vector3(CrowdShotSide * 8.5f, 5.2f, CrowdShotEnd(0) * 6.5f), 1f);
+                if (split)
+                {
+                    crowdConfetti.Burst(new Vector3(CrowdShotSide * 8.5f, 5.2f, CrowdShotEnd(1) * 6.5f), 1f);
+                }
+            }
+
             for (int i = 0; i < (split ? 2 : 1); i++)
             {
+                if (crowdShot)
+                {
+                    PlaceCrowdShot(views[i], i, Time.time - crowdShotAt);
+                    continue;
+                }
+
                 int team = rally.ViewTeam(i);
                 float mirror = team == 0 ? 1f : -1f;
 
