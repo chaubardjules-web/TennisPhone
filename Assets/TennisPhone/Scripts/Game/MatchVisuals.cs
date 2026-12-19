@@ -605,8 +605,9 @@ namespace TennisPhone
         {
             float side = CrowdShotSide;
             float end = CrowdShotEnd(index);
-            var position = new Vector3(side * 3.4f, 1.15f, end * 10.5f);
-            var target = new Vector3(side * 10.4f, 1.75f, end * 5.2f);
+            // Les tribunes du soir sont plus hautes et commencent au-dessus du mur de toile.
+            var position = Palette.Evening ? new Vector3(side * 2.4f, 2.5f, end * 10.5f) : new Vector3(side * 3.4f, 1.15f, end * 10.5f);
+            var target = Palette.Evening ? new Vector3(side * 11.6f, 3.2f, end * 4.6f) : new Vector3(side * 10.4f, 1.75f, end * 5.2f);
             Vector3 forward = (target - position).normalized;
             view.fieldOfView = CrowdShotFieldOfView;
             view.transform.SetPositionAndRotation(position + forward * (0.45f * elapsed), Quaternion.LookRotation(forward));

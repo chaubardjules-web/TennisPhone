@@ -480,7 +480,7 @@ namespace TennisPhone
             foreach (float side in new[] { -1f, 1f })
             {
                 Transform tent = Group(parent, "Tente");
-                float z = -side * 6f;
+                float z = -side * 15f;
                 float front = side * 11.8f;
                 float back = side * 14.3f;
                 foreach (float dz in new[] { -2.1f, 2.1f })

@@ -502,7 +502,7 @@ namespace TennisPhone
 
             // Deux réglages du match : sa longueur (jeux à gagner) et le niveau de l'ordinateur.
             GUIStyle caption = HudSkin.Text(HudFont.ExtraBold, 13, TextAnchor.MiddleLeft);
-            HudSkin.Label(new Rect(x + 4f, y - 24f, 200f, 20f), rally.PlayerCount > 1 ? "JOUEURS" : "JOUEUR", caption, Palette.Creme);
+            HudSkin.Label(new Rect(x + 4f, y + tile + 2f, 200f, 18f), rally.PlayerCount > 1 ? "JOUEURS" : "JOUEUR", caption, Palette.Creme);
             var length = new Rect(x + 3f * (tile + 12f) + 2f, y + 1f, 150f, 34f);
             int games = rally.GamesToWin;
             HudSkin.Pill(length, games + (games > 1 ? " JEUX GAGNANTS" : " JEU GAGNANT"),

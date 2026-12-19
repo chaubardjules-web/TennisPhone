@@ -160,8 +160,8 @@ namespace TennisPhone
             {
                 if (railing == null)
                 {
-                    const int width = 128;
-                    const int height = 64;
+                    const int width = 512;
+                    const int height = 256;
                     var random = new System.Random(9);
                     float[] veins = Noise(128, 32, random);
                     var pixels = new Color[width * height];
@@ -169,13 +169,19 @@ namespace TennisPhone
                     {
                         for (int x = 0; x < width; x++)
                         {
-                            bool rail = y >= height - 9 || y < 6;
-                            bool bar = x % 16 < 7;
-                            bool post = x < 10;
-                            float value = 0.8f + 0.25f * veins[(y % 128) * 128 + x];
+                            bool rail = y >= height - 36 || y < 24;
+                            int inBar = x % 64;
+                            bool bar = inBar < 28;
+                            bool post = x < 40;
+                            float value = 0.8f + 0.25f * veins[((y / 3) % 128) * 128 + (x % 128)];
                             if (bar && !rail)
                             {
-                                value *= x % 16 < 2 ? 0.8f : 1f;
+                                // Chaque barreau a un bord dans l'ombre et un bord dans la lumière.
+                                value *= inBar < 5 ? 0.78f : (inBar > 23 ? 1.06f : 1f);
+                            }
+                            else if (rail)
+                            {
+                                value *= y == height - 36 || y == 23 ? 0.8f : 1.04f;
                             }
 
                             pixels[y * width + x] = new Color(value, value * 0.97f, value * 0.93f, rail || bar || post ? 1f : 0f);

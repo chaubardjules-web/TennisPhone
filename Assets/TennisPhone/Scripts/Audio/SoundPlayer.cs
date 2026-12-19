@@ -107,6 +107,110 @@ namespace TennisPhone
             // La voix de l'arbitre : « Faute ! » remplace le signal de faute, « Jeu ! » annonce la fin d'un jeu.
             fault = Recorded("arbitre_faute", fault, true);
             umpireGame = Recorded("arbitre_jeu", null, true);
+
+            // Murmure du stade, en boucle sous tout le reste : deux lectures à des vitesses un peu
+            // différentes, pour que la boucle (deux secondes) ne s'entende pas se répéter.
+            AudioClip murmur = Looped("ambiance");
+            if (murmur != null)
+            {
+                ambience = new AudioSource[2];
+                for (int i = 0; i < ambience.Length; i++)
+                {
+                    AudioSource source = gameObject.AddComponent<AudioSource>();
+                    source.clip = murmur;
+                    source.loop = true;
+                    source.playOnAwake = false;
+                    source.spatialBlend = 0f;
+                    source.pitch = i == 0 ? 0.93f : 1.08f;
+                    source.panStereo = i == 0 ? -0.35f : 0.35f;
+                    source.volume = 0f;
+                    source.time = i * 0.7f;
+                    source.Play();
+                    ambience[i] = source;
+                }
+            }
+        }
+
+        AudioSource[] ambience;
+
+        /// <summary>Force du murmure du stade pendant un match, avant le volume général.</summary>
+        const float AmbienceLevel = 0.2f;
+
+        /// <summary>
+        /// Son enregistré préparé pour tourner en boucle : silences des bouts retirés, fin fondue
+        /// dans le début. Renvoie null s'il manque.
+        /// </summary>
+        AudioClip Looped(string name)
+        {
+            AudioClip clip = Resources.Load<AudioClip>("Audio/" + name);
+            if (clip == null)
+            {
+                return null;
+            }
+
+            RecordedCount++;
+            if (clip.loadState != AudioDataLoadState.Loaded)
+            {
+                clip.LoadAudioData();
+            }
+
+            int channels = clip.channels;
+            var data = new float[clip.samples * channels];
+            if (!clip.GetData(data, 0))
+            {
+                return clip;
+            }
+
+            float peak = 0f;
+            foreach (float sample in data)
+            {
+                peak = Mathf.Max(peak, Mathf.Abs(sample));
+            }
+
+            if (peak < 1e-4f)
+            {
+                return null;
+            }
+
+            // Bouts presque muets (remplissage du fichier compressé).
+            float threshold = peak * 0.03f;
+            int first = 0;
+            int last = clip.samples - 1;
+            while (first < last && Mathf.Abs(data[first * channels]) < threshold)
+            {
+                first++;
+            }
+
+            while (last > first && Mathf.Abs(data[last * channels]) < threshold)
+            {
+                last--;
+            }
+
+            int frames = last - first + 1;
+            int blend = Mathf.Min(frames / 4, clip.frequency / 5);
+            int length = frames - blend;
+            var looped = new float[length * channels];
+            float gain = 0.8f / peak;
+            for (int frame = 0; frame < length; frame++)
+            {
+                for (int c = 0; c < channels; c++)
+                {
+                    float value = data[(first + frame) * channels + c];
+                    if (frame < blend)
+                    {
+                        // Le début reprend la fin : la boucle se referme sans à-coup.
+                        float t = frame / (float)blend;
+                        float tail = data[(first + length + frame) * channels + c];
+                        value = value * Mathf.Sin(t * Mathf.PI * 0.5f) + tail * Mathf.Cos(t * Mathf.PI * 0.5f);
+                    }
+
+                    looped[frame * channels + c] = value * gain;
+                }
+            }
+
+            AudioClip result = AudioClip.Create(name, length, channels, clip.frequency, false);
+            result.SetData(looped, 0);
+            return result;
         }
 
         /// <summary>Nombre de sons enregistrés trouvés au lancement (contrôle).</summary>
@@ -205,6 +309,16 @@ namespace TennisPhone
 
         void Update()
         {
+            if (ambience != null)
+            {
+                // Le murmure accompagne le match ; il baisse en pause et derrière l'accueil.
+                float wanted = rally.Screen == GameScreen.Match && !rally.Paused ? AmbienceLevel : AmbienceLevel * 0.45f;
+                foreach (AudioSource source in ambience)
+                {
+                    source.volume = Mathf.MoveTowards(source.volume, wanted * volume, Time.unscaledDeltaTime * 0.3f);
+                }
+            }
+
             float now = Time.unscaledTime;
             for (int i = scheduled.Count - 1; i >= 0; i--)
             {
