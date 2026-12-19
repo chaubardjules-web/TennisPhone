@@ -117,7 +117,7 @@ La charte est dans `ART_DIRECTION.md` ; sa section 9 bis dit ce qui a été rete
 
 - Unity sert la page manette en HTTPS sur le port 8443 et la page de préparation du téléphone (certificat) en HTTP sur le port 8081.
 - Chaque iPhone doit installer et approuver une fois le certificat du jeu (petit code QR de l'accueil). Android : rien à installer, accepter l'avertissement du navigateur (non essayé sur un vrai téléphone).
-- Le pare-feu Windows doit autoriser le programme (éditeur Unity ou `DigitalOpen.exe`) sur le type de réseau utilisé. Un partage de connexion d'iPhone est souvent classé « public » par Windows.
+- Le pare-feu Windows doit autoriser le programme (éditeur Unity ou `DigitalOpen.exe`) sur le type de réseau utilisé. Un partage de connexion d'iPhone est souvent classé « public » par Windows. Au premier lancement, Windows ouvre une fenêtre « Sécurité Windows » : cliquer sur « Autoriser ». Si elle est fermée sans autoriser, Windows bloque le programme sans plus rien demander : l'autoriser à la main dans Sécurité Windows > Pare-feu > Autoriser une application via le pare-feu (cases Privé et Public).
 - Le PC et les téléphones doivent être sur le même réseau, et ce réseau doit laisser les appareils se parler : un Wi-Fi d'entreprise l'interdit souvent. Le partage de connexion d'un iPhone convient ; son adresse (172.20.10.x) est proposée en premier (`Net/LanAddress.cs`).
 - Le certificat serveur est régénéré tout seul quand l'adresse IP du PC change ; l'autorité installée sur les téléphones reste valable.
 
@@ -138,6 +138,7 @@ La charte est dans `ART_DIRECTION.md` ; sa section 9 bis dit ce qui a été rete
 ### Ce qui a été vérifié, et comment
 
 - Les trois modes, l'accueil, la pause, les annonces, le plan sur le public et les résultats : captures d'écran du jeu en démonstration, dans l'éditeur et dans l'exécutable (60 images par seconde en 1080p).
+- L'exécutable lancé normalement : il sert la manette et le certificat (même autorité que l'éditeur), et deux faux téléphones y ont joué un duel. Essayé depuis le PC lui-même, pas depuis un vrai téléphone.
 - Quatre téléphones : de faux téléphones (WebSocket) qui prennent une place, choisissent le mode, lancent la partie et rejouent de vrais gestes enregistrés sur l'iPhone. Places, prénoms, services, annonces par équipe et vibrations arrivent.
 - Jamais essayé avec de vraies personnes : la sensation de la difficulté, les volumes des sons, plusieurs vrais téléphones à la fois, un téléphone Android.
 
