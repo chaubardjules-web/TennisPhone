@@ -34,9 +34,33 @@ Jeu de tennis Unity, solo contre une IA, vue derrière le joueur. L'iPhone sert 
 
 Après chaque étape : lancer le jeu, lire la console, corriger, puis commit Git et push vers le dépôt GitHub privé.
 
-## État du projet (2026-11-16)
+## Mode match pour la télé (cadrage du 2026-12-19)
 
-Les étapes REA et a à e sont faites. Le jeu complet se joue dans `Assets/TennisPhone/Scenes/Court.unity`.
+Demande du joueur pour une démonstration au bureau (Deloitte Digital) : un seul mode, le match, jouable à 1, 2 ou 4 depuis un menu d'accueil, sur une télé branchée au PC.
+
+- **1 joueur** : simple contre l'ordinateur. **2 joueurs** : duel, écran scindé en deux. **4 joueurs** : double, écran scindé (une moitié par équipe). Une place sans téléphone est jouée par l'ordinateur.
+- **Un téléphone par joueur**. Tout se commande depuis le téléphone (mode, lancer la partie, pause, niveau, main, rejouer, accueil) : personne n'a besoin du clavier.
+- **Écran** : pendant le jeu, le score et rien d'autre, sauf la vitesse d'une frappe et les annonces balle morte (jeu, set, faute). Les consignes sont sur le téléphone.
+- **Public** : bandeaux et pancartes « Deloitte Digital », exclamations sur les gros points, plan de coupe sur la tribune après un jeu gagné. Tout se passe d'un geste ou d'un bouton.
+- **Déplacement par webcam** : retiré du match (une webcam ne suit pas plusieurs joueurs devant une télé). Le code reste dans le projet (`WebcamTracker`, `BodyTracker`, `WebcamHud`), plus rien ne l'allume.
+- Aucune comparaison avec d'autres jeux : le style, le stade et les personnages sont originaux.
+
+## État du projet (2026-12-19)
+
+Le jeu complet se joue dans `Assets/TennisPhone/Scenes/Court.unity`, ou avec l'exécutable `Build/DigitalOpen/DigitalOpen.exe`. Son nom à l'écran : « Digital Open ».
+
+### Déroulé d'une partie
+
+- **Accueil** (`GameScreen.Menu`) : trois cartes (1, 2, 4 joueurs), les quatre places, le niveau de l'ordinateur, le bouton « Jouer », et deux codes QR : le grand ouvre la manette, le petit (« 1re fois ? ») prépare un téléphone qui n'a jamais joué. Un match de démonstration tourne derrière.
+- **Match** (`GameScreen.Match`) : un set, premier à `gamesToWinSet` jeux (3). Service à tour de rôle ; en double, chaque joueur sert un jeu sur quatre.
+- **Résultats** (`GameScreen.Results`) : vainqueur, score, points, aces, coups gagnants, fautes, frappe la plus rapide, plus long échange ; « Rejouer » ou « Accueil ».
+
+### Architecture du match
+
+- `Game/MatchEngine.cs` : moteur du match, sans rien d'Unity à l'écran (il tourne aussi dans les tests et les simulations). Modes `Solo`, `Duel`, `Doubles`. Personnages pairs : camp 0 (z négatif) ; impairs : camp 1. Il gère le service, l'échange, les déplacements, les frappes des joueurs et de l'ordinateur, le score (`MatchScore`).
+- `Game/RallyController.cs` : chef d'orchestre. Écrans (accueil, match, résultats), places des joueurs, téléphones, clavier, pause, démonstration. Il ne dessine rien et relaie les événements du moteur.
+- `Game/MatchVisuals.cs` : court, décor, personnages, balle, effets, et les caméras (une par camp quand les deux camps ont un joueur, sinon une seule).
+- `DebugUI/RallyHud.cs` : accueil, score, annonces, pause, résultats. `Audio/SoundPlayer.cs` : sons. `Game/PhoneRemote.cs` : dialogue avec les pages manette.
 
 ### Ce que les mesures réelles ont changé par rapport au cadrage
 
@@ -47,9 +71,18 @@ Deux enregistrements des capteurs de l'iPhone du joueur ont servi à régler la 
 - **Lancer du service** : le geste est trop lent pour le détecteur de swing. Il est reconnu par l'inclinaison : téléphone tenu bas, puis levé au-dessus de 55° (`TossDetector`). La vitesse du lever (60 à 300 °/s, d'après les levers enregistrés) règle la hauteur du lancer : lever lent, balle basse ; lever vif, balle haute. L'instant idéal de frappe est celui où la balle redescend à `serveContactHeight` : un lancer haut laisse donc plus de temps. Le bouton du téléphone et la flèche haut donnent un lancer moyen (`tossDefaultStrength`).
 - **Vibration** : rien sur iPhone malgré deux contournements. Le retour à l'impact est un son et un flash d'écran.
 
+### Difficulté et équilibrage
+
+Réglés en faisant jouer des sets entiers à des joueurs automatiques (`Game/MatchSimulation.cs`, menu `TennisPhone > Simuler des sets (equilibrage)`) : débutant, moyen, bon, contre chaque niveau, en duel et en double.
+
+- **Frapper fort paie** : une balle rapide resserre la fenêtre de timing de celui qui la reçoit (`fastBallWindowFactor`) et l'ordinateur peut la manquer (`fastBallMissRate` de chaque niveau). Une frappe forte et mal timée sort en longueur (`overhitDepth`).
+- **Timing** : tôt = croisé, tard = long de ligne. Hors de la fenêtre (`timingWindow`), ou si la balle est déjà loin du point de frappe (`swingBallTolerance`), le geste part dans le vide ; le joueur peut retenter sur la même balle.
+- **Déplacement** : automatique, avec un temps de réaction (`playerReactionDelay`), un replacement plus lent que la course (`playerRecoverFactor`) et une portée limitée (`playerReach`) : un coup bien placé est gagnant.
+- Résultats mesurés (8 à 10 sets par cas) : les échanges durent 5 à 13 frappes en moyenne. Contre le niveau normal, le débutant simulé gagne un tiers des points, le joueur moyen deux tiers. Le niveau difficile bat tout le monde, le bon joueur y prend 40 % des points. Ces joueurs automatiques ne remplacent pas un essai avec de vraies personnes.
+
 ### Scènes
 
-- `Court.unity` : le match (service, échange, score, IA).
+- `Court.unity` : le jeu (accueil, match, résultats).
 - `SwingLab.unity` : raquette seule, jauges du swing, enregistreur de capteurs (touche G : enregistrement guidé).
 - `SensorDebug.unity` : connexion du téléphone et capteurs bruts.
 
@@ -60,48 +93,57 @@ Les scènes sont construites par le code : menu `TennisPhone` de l'éditeur (`As
 La charte est dans `ART_DIRECTION.md` ; sa section 9 bis dit ce qui a été retenu à l'implémentation.
 
 - **Deux ambiances**, champ `Ambiance` du composant `MatchVisuals` (objet `Jeu`) : `Jour` (stade en bois avec public, gazon, ciel bleu ; par défaut) et `Soir` (soir des lampions, court sarcelle). Champ `Surface` : `Gazon` ou `Sarcelle`.
-- `RallyController` ne dessine rien. Il expose des événements (frappe, rebond, filet, swing dans le vide, lancer, fin de point, annonces) ; `MatchVisuals` (court, décor, personnages, balle, effets), `RallyHud` (HUD) et `SoundPlayer` (sons) s'y abonnent.
-- Couleurs et matériaux partagés : `Scripts/Art/Palette.cs`. Lumière et brume : `Atmosphere.cs`. Décor : `Court/DecorBuilder.cs`. Personnages : `Player/CharacterModel.cs`. Effets de frappe : `Game/HitEffects.cs`. HUD : `UI/HudSkin.cs` et `DebugUI/RallyHud.cs`.
+- Couleurs et matériaux partagés : `Scripts/Art/Palette.cs`. Lumière et brume : `Atmosphere.cs`. Décor : `Court/DecorBuilder.cs`. Panneaux à texte : `Court/SignBuilder.cs`. Personnages : `Player/CharacterModel.cs`. Effets de frappe : `Game/HitEffects.cs`. HUD : `UI/HudSkin.cs` et `DebugUI/RallyHud.cs`.
+- **Public** (`Court/CrowdMesh.cs`) : les spectateurs d'une tribune sont fusionnés en quelques maillages colorés par sommet (shader `Resources/Shaders/VertexColor`). Chaque groupe saute d'un bloc ; un second maillage, montré seulement sur les gros points, porte les bras levés et les bouches ouvertes.
+- **Plan sur le public** : après un jeu gagné, la caméra montre la tribune de droite (celle que le soleil éclaire) pendant le reste de la pause, avec confettis. En écran scindé, chaque moitié regarde son bout du court. Un swing ou le bouton du téléphone le passe.
 - Sons : fabriqués par le code au lancement (`Audio/SoundSynth.cs`), aucun fichier audio.
 - Police du HUD : celle d'Unity par défaut. Si des fichiers `Baloo2-Medium`, `Baloo2-SemiBold` et `Baloo2-ExtraBold` sont posés dans `Assets/TennisPhone/Resources/Fonts/`, ils sont utilisés.
-- Aucun personnage, décor, logo ou interface d'un jeu existant : les personnages et le stade sont des dessins originaux.
+- Aucun personnage, décor, logo ou interface d'un jeu existant : les personnages et le stade sont des dessins originaux. « Deloitte Digital » est écrit en texte, sans logo.
 
-### Touches (scène du court)
+### Touches
 
-Clic gauche : coup droit. Clic droit : revers. Flèche haut : lancer la balle de service (ou lift si maintenue pendant un clic). Flèche bas maintenue : slice. `R` : recentrer la raquette. `D` : changer le niveau de l'IA. `T` : mode démonstration (le jeu joue à la place du joueur). `P` : pause. `C` : déplacement par webcam activé ou coupé. `Entrée` : rejouer un set.
+- **Accueil** : `1`, `2`, `4` ou flèches : nombre de joueurs. `D` : niveau de l'ordinateur. `A` : adresse réseau suivante (si le PC en a plusieurs). `Entrée` ou `Espace` : jouer. `Échap` maintenu une seconde : quitter le jeu (exécutable seulement).
+- **Match** (le clavier et la souris jouent la place 1) : clic gauche : coup droit. Clic droit : revers. Flèche haut : lancer la balle de service (ou lift si maintenue pendant un clic). Flèche bas maintenue : slice. `R` : recentrer la raquette. `D` : niveau de l'ordinateur. `T` : démonstration (le jeu joue à la place des joueurs, toutes les places sont prises). `P` : pause. `Échap` : pause, puis accueil. `Entrée` : passer l'annonce en cours.
+- **Résultats** : `Entrée` : rejouer. `Échap` ou `M` : accueil.
 
-### Boutons du téléphone
+### Téléphones
 
-La page manette (`Resources/controller.html`) affiche le score et les annonces, et envoie ses boutons au jeu (`b,<action>`) : `toss` (grand bouton, lancer la balle), `recenter`, `pause`, `level`, `camera`, `restart` (rejouer un set). `PhoneRemote` les exécute et renvoie l'état du match (`st|…`) et les annonces (`o|…`). Les petits boutons demandent un appui maintenu d'une demi-seconde, pour ne rien déclencher pendant un swing.
+- La page manette (`Resources/controller.html`) demande un prénom, puis prend une place. Elle garde un identifiant dans le téléphone : s'il se reconnecte, il retrouve sa place.
+- Téléphone vers jeu : `j,<identifiant>`, `h,<navigateur>`, `m,…` (capteurs), `p,` et `s,` (horloge), `b,<action>`. Actions : `name:<prénom>`, `mode1`, `mode2`, `mode4`, `start`, `toss`, `recenter`, `hand`, `pause`, `level`, `skip`, `restart`, `menu`.
+- Jeu vers téléphone : `a,<place>` (-1 : partie complète), `st|…` (état : écran, nombre de joueurs, place, camp, phase, service, score, noms, main), `o|…` (annonces propres à ce joueur), `v,<ms>` (vibration), `q,…`.
+- Les boutons qui comptent (jouer, rejouer, petits boutons) demandent un appui maintenu, pour ne rien déclencher pendant un swing.
 
-### Déplacement par webcam
+### Connexion des téléphones
 
-- Pendant l'échange, si la webcam du PC voit le joueur bouger, ses pas de côté déplacent son personnage en largeur (`WebcamTracker`, `BodyTracker`, puis `RallyController.MovementTarget`). La profondeur, le placement au service et le retour après le point restent automatiques.
-- L'endroit où le joueur se tient au début de l'échange correspond à la place de son personnage : pas de centre à régler.
-- Le suivi compare les images successives (pas de reconnaissance du corps, aucune bibliothèque externe, rien n'est enregistré ni envoyé). Pendant un swing, signalé par le téléphone, la position est figée.
-- Sans mouvement devant la caméra pendant `webcamHoldSeconds`, en mode démonstration ou si la webcam est coupée (touche `C`, bouton « Caméra »), le placement redevient automatique.
-- Réglages : section « Joueur : déplacement par webcam » de `GameplayConfig` (`webcamSensitivity`, `webcamAssist`, `webcamMinCoverage`…). Aperçu en bas à gauche de l'écran (`UI/WebcamHud.cs`).
-- Vérifié avec des images simulées et une position injectée, pas encore avec une personne devant la caméra.
+- Unity sert la page manette en HTTPS sur le port 8443 et la page de préparation du téléphone (certificat) en HTTP sur le port 8081.
+- Chaque iPhone doit installer et approuver une fois le certificat du jeu (petit code QR de l'accueil). Android : rien à installer, accepter l'avertissement du navigateur (non essayé sur un vrai téléphone).
+- Le pare-feu Windows doit autoriser le programme (éditeur Unity ou `DigitalOpen.exe`) sur le type de réseau utilisé. Un partage de connexion d'iPhone est souvent classé « public » par Windows.
+- Le PC et les téléphones doivent être sur le même réseau, et ce réseau doit laisser les appareils se parler : un Wi-Fi d'entreprise l'interdit souvent. Le partage de connexion d'un iPhone convient ; son adresse (172.20.10.x) est proposée en premier (`Net/LanAddress.cs`).
+- Le certificat serveur est régénéré tout seul quand l'adresse IP du PC change ; l'autorité installée sur les téléphones reste valable.
 
-### Connexion du téléphone
+### Exécutable pour la télé
 
-- Unity sert la page manette en HTTPS sur le port 8443 et la page d'installation du certificat en HTTP sur le port 8081.
-- Le pare-feu Windows doit autoriser l'éditeur Unity sur le type de réseau utilisé.
-- Le certificat serveur est régénéré tout seul quand l'adresse IP du PC change ; l'autorité installée sur l'iPhone reste valable.
+- Menu `TennisPhone > Construire le jeu pour la tele` (`Editor/BuildTool.cs`) : construit `Build/DigitalOpen/DigitalOpen.exe` (Windows, plein écran) et copie `Certs` à côté, pour que les téléphones déjà préparés restent valables. `Build/` n'est pas versionné : il contient des clés privées.
+- `DigitalOpen.exe -essai <dossier>` : essai automatique (`Game/Launch.cs`). Le jeu joue seul l'accueil et un match dans chaque mode, enregistre une image de chacun et un compte rendu, puis se ferme ; les téléphones restent coupés.
+- Les matériaux sont créés par le code : trois matériaux modèles (`Config/Mat.mat`, `Lumineux.mat`, `Voile.mat`), référencés par la scène, gardent leurs shaders dans l'exécutable. La brume est allumée par le code : la construction garde ses variantes (réglage posé par `BuildTool`).
 
 ### Outils
 
-- 68 tests EditMode dans `Assets/TennisPhone/Tests/EditMode` (détecteur, physique, frappe, IA, score, lancer, suivi webcam).
+- 80 tests EditMode dans `Assets/TennisPhone/Tests/EditMode` (détecteur, physique, frappe, IA, score, lancer, moteur de match dans les trois modes, suivi webcam).
+- Menu `TennisPhone > Simuler des sets (equilibrage)` : tableau des sets simulés, dans la console.
 - Menu `TennisPhone > Simuler les frappes de l'adversaire` : taux de fautes de l'IA par niveau.
 - Menu `TennisPhone > Capture d'ecran du jeu` : image de la fenêtre Game dans `Temp/Captures`.
 - `Recordings/` (non versionné) contient les enregistrements de capteurs ; `SwingReplay` les rejoue dans le détecteur.
 
+### Ce qui a été vérifié, et comment
+
+- Les trois modes, l'accueil, la pause, les annonces, le plan sur le public et les résultats : captures d'écran du jeu en démonstration, dans l'éditeur et dans l'exécutable (60 images par seconde en 1080p).
+- Quatre téléphones : de faux téléphones (WebSocket) qui prennent une place, choisissent le mode, lancent la partie et rejouent de vrais gestes enregistrés sur l'iPhone. Places, prénoms, services, annonces par équipe et vibrations arrivent.
+- Jamais essayé avec de vraies personnes : la sensation de la difficulté, les volumes des sons, plusieurs vrais téléphones à la fois, un téléphone Android.
+
 ### Reste à faire
 
-- Régler l'équilibre en jouant avec l'iPhone : les échanges sont longs (personne ne marque de point gagnant direct) et le niveau normal est probablement trop facile.
+- Jouer avec de vrais joueurs et ajuster la difficulté (`GameplayConfig` : niveaux de l'ordinateur, `timingWindow`, `fastBallWindowFactor`).
 - Vérifier les revers liftés et slicés : aucune mesure réelle, le réglage est le miroir du coup droit.
-- Régler le déplacement par webcam avec le joueur devant la caméra (sensibilité, aide au placement, seuil de mouvement) : jamais essayé en vrai.
-- Vérifier sur l'iPhone les boutons de la page manette et le lancer selon la vitesse du geste : validés avec un faux téléphone seulement.
-- Écran d'accueil.
 - Écouter les sons en jeu et régler leurs volumes (`SoundPlayer`) : ils ont été vérifiés par le code, pas à l'oreille.
-- Accorder la page manette (`controller.html`) à la palette (tâche 13 de la charte).
+- Match en plusieurs sets, choix de l'ambiance (jour ou soir) depuis l'accueil.

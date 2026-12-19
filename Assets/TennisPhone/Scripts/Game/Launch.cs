@@ -59,7 +59,7 @@ namespace TennisPhone
             yield return new WaitForSecondsRealtime(4f);
             yield return Capture("accueil");
 
-            RallyController rally = FindFirstObjectByType<RallyController>();
+            RallyController rally = FindAnyObjectByType<RallyController>();
             if (rally == null)
             {
                 report.AppendLine("ERREUR : pas de match dans la scene.");

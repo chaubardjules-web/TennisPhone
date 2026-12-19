@@ -760,6 +760,15 @@ Ce qui reste de la section 4 : les bras reliés au corps (pas de mains détaché
 
 La portée des ombres (70 m, 2 cascades) est réglée au lancement par `Atmosphere.ApplyShadowQuality`, pas dans `SceneBuilder` : elle vaut ainsi pour tous les niveaux de qualité.
 
+**Mode match pour la télé (2026-12-19).** Ajouts faits pour jouer à 1, 2 ou 4 sur une télé :
+
+- **Accueil « Digital Open »** : titre, « Deloitte. Digital » avec son point vert `#86BC25` (en texte, sans logo), trois cartes (1, 2, 4 joueurs), les quatre places, deux codes QR. Un match de démonstration tourne derrière, la caméra s'y promène.
+- **Écran scindé** : une moitié par camp, séparées par un trait encre. Double : caméra reculée (champ 46°). Duel : caméra plus proche, qui suit son joueur (champ 48°).
+- **Soleil** : Euler (52 ; 82 ; 0). Il vient du côté, pour éclairer pareil les deux bouts du court, que l'écran scindé montre chacun de face.
+- **Public** : fusionné en maillages colorés par sommet. Chaque spectateur a un corps, une tête, des cheveux et deux yeux ; sur un gros point (force 1,9 et plus), les bras se lèvent en V et la bouche s'ouvre. Pancartes tenues à bout de bras : une sur deux dit « Deloitte. Digital », les autres « ALLEZ ! », « QUEL POINT ! », « #TeamDigital », « ON Y CROIT ».
+- **Plan sur le public** : 1,1 s après un jeu gagné, la caméra se pose sur le court, à 1,15 m du sol, et regarde la tribune de droite (celle que le soleil éclaire), champ 46°, en avançant doucement. Confettis au-dessus de la tribune. Le plan dure le reste de la pause et se passe d'un geste.
+- **Pendant le jeu** : l'ardoise de score, la vitesse de la dernière frappe d'un joueur, et les annonces balle morte. Rien d'autre : les consignes sont sur le téléphone.
+
 ## 10. Tâches d'implémentation, dans l'ordre conseillé
 
 À commencer après le commit de l'étape e : les tâches 5, 7, 8 et 12 touchent `RallyController.cs` et l'affichage, que cette étape modifie en ce moment. Après chaque tâche : lancer le jeu, lire la console, corriger.

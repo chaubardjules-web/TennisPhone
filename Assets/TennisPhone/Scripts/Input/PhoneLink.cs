@@ -123,6 +123,27 @@ namespace TennisPhone
         /// <summary>Vrai pour ne pas ouvrir le serveur des téléphones (essai automatique du jeu construit).</summary>
         public static bool Offline;
 
+        int addressIndex;
+
+        /// <summary>Rang (à partir de 0) de l'adresse du PC donnée aux téléphones, parmi <see cref="Addresses"/>.</summary>
+        public int AddressIndex => addresses.Count == 0 ? 0 : addressIndex % addresses.Count;
+
+        /// <summary>
+        /// Passe à l'adresse suivante du PC (autre réseau : Wi-Fi, câble, partage de connexion) et
+        /// relance le serveur. Les téléphones déjà connectés doivent rescanner le code.
+        /// </summary>
+        public void NextAddress()
+        {
+            if (addresses.Count < 2)
+            {
+                return;
+            }
+
+            addressIndex = (addressIndex + 1) % addresses.Count;
+            StopServer();
+            StartServer();
+        }
+
         void StartServer()
         {
             Error = null;
@@ -148,7 +169,7 @@ namespace TennisPhone
                 return;
             }
 
-            string host = addresses[0];
+            string host = addresses[addressIndex % addresses.Count];
             ControllerUrl = "https://" + host + ":" + httpsPort.ToString(CultureInfo.InvariantCulture) + "/";
             OnboardingUrl = "http://" + host + ":" + httpPort.ToString(CultureInfo.InvariantCulture) + "/";
 

@@ -753,6 +753,12 @@ namespace TennisPhone
                         CycleDifficulty();
                     }
 
+                    // Le PC a plusieurs réseaux : A donne aux téléphones l'adresse suivante.
+                    if (Input.GetKeyDown(KeyCode.A) && link != null)
+                    {
+                        link.NextAddress();
+                    }
+
                     if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
                     {
                         StartMatch();

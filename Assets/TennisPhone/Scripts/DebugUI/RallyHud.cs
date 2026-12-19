@@ -32,6 +32,8 @@ namespace TennisPhone
         MatchVisuals visuals;
         Texture2D controllerQr;
         string controllerQrUrl;
+        Texture2D setupQr;
+        string setupQrUrl;
 
         // Annonces : une à la fois, les suivantes attendent leur tour.
         readonly List<Announcement> queue = new List<Announcement>();
@@ -81,6 +83,11 @@ namespace TennisPhone
             if (controllerQr != null)
             {
                 Destroy(controllerQr);
+            }
+
+            if (setupQr != null)
+            {
+                Destroy(setupQr);
             }
         }
 
@@ -472,19 +479,19 @@ namespace TennisPhone
                 }
             }
 
-            DrawJoinCard(new Rect(left + 3f * (cardWidth + cardGap), 178f, 260f, 300f));
+            DrawJoinCard(new Rect(left + 3f * (cardWidth + cardGap), 178f, 260f, 422f));
             DrawSeats(new Rect(left, 388f, cardWidth * 3f + cardGap * 2f, 90f));
 
             // Niveau de l'ordinateur et bouton « Jouer ».
             GUIStyle small = HudSkin.Text(HudFont.SemiBold, 20, TextAnchor.MiddleCenter);
-            var level = new Rect(center - 330f, 512f, 300f, 60f);
+            var level = new Rect(left + 20f, 512f, 300f, 60f);
             HudSkin.Pill(level, "Niveau de l'ordi : " + LevelName(rally.Difficulty), small, HudSkin.Slate, Palette.Creme);
             if (Clicked(level))
             {
                 rally.CycleDifficulty();
             }
 
-            var play = new Rect(center - 10f, 504f, 340f, 76f);
+            var play = new Rect(left + 350f, 504f, 364f, 76f);
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.2f);
             HudSkin.Panel(new Rect(play.x - 4f * pulse, play.y - 4f * pulse, play.width + 8f * pulse, play.height + 8f * pulse),
                 Palette.WithAlpha(Palette.Moutarde, 0.45f), 42f);
@@ -495,7 +502,7 @@ namespace TennisPhone
             }
 
             HudSkin.Label(new Rect(0f, 610f, width, 26f),
-                "Téléphone : choisis et lance la partie depuis ton écran  ·  Clavier : 1, 2, 4 · D niveau · Entrée jouer",
+                "Téléphone : choisis et lance la partie depuis ton écran  ·  Clavier : 1, 2, 4 · D niveau · Entrée jouer · Échap maintenu : quitter",
                 HudSkin.Text(HudFont.Medium, 18, TextAnchor.MiddleCenter), Palette.GrisClair);
 
             if (!string.IsNullOrEmpty(link != null ? link.Error : null))
@@ -525,7 +532,7 @@ namespace TennisPhone
                 HudSkin.Text(HudFont.ExtraBold, 20, TextAnchor.MiddleCenter), Palette.Creme);
 
             string url = link != null ? link.ControllerUrl : null;
-            var qr = new Rect(card.center.x - 96f, card.y + 44f, 192f, 192f);
+            var qr = new Rect(card.center.x - 92f, card.y + 42f, 184f, 184f);
             HudSkin.Panel(qr, Palette.Blanc, 12f);
             if (!string.IsNullOrEmpty(url))
             {
@@ -534,9 +541,34 @@ namespace TennisPhone
             }
 
             GUIStyle small = HudSkin.Text(HudFont.Medium, 18, TextAnchor.MiddleCenter);
-            HudSkin.Label(new Rect(card.x, card.y + 240f, card.width, 24f), "Scanne avec ton téléphone", small, Palette.GrisClair);
-            HudSkin.Label(new Rect(card.x, card.y + 264f, card.width, 24f),
-                string.IsNullOrEmpty(url) ? "Serveur arrêté" : url.Replace("https://", string.Empty), small, Palette.Creme);
+            HudSkin.Label(new Rect(card.x, card.y + 230f, card.width, 24f), "Scanne avec ton téléphone", small, Palette.GrisClair);
+            string address = string.IsNullOrEmpty(url) ? "Serveur arrêté" : url.Replace("https://", string.Empty).TrimEnd('/');
+            if (link != null && link.Addresses.Count > 1 && !string.IsNullOrEmpty(url))
+            {
+                // Plusieurs réseaux sur ce PC : la touche A passe au suivant.
+                address += "  ·  A : réseau " + (link.AddressIndex + 1) + "/" + link.Addresses.Count;
+            }
+
+            HudSkin.Label(new Rect(card.x, card.y + 254f, card.width, 22f), address,
+                HudSkin.Text(HudFont.Medium, 15, TextAnchor.MiddleCenter), Palette.Creme);
+
+            // Un téléphone qui n'a jamais joué installe d'abord le certificat du jeu.
+            string setup = link != null ? link.OnboardingUrl : null;
+            if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(setup))
+            {
+                return;
+            }
+
+            HudSkin.Panel(new Rect(card.x + 12f, card.y + 288f, card.width - 24f, 122f), Palette.WithAlpha(Palette.Encre, 0.55f), 16f);
+            var first = new Rect(card.x + 22f, card.y + 298f, 102f, 102f);
+            HudSkin.Panel(first, Palette.Blanc, 8f);
+            GUI.DrawTexture(new Rect(first.x + 5f, first.y + 5f, first.width - 10f, first.height - 10f), SetupQrTexture(setup),
+                ScaleMode.ScaleToFit, false);
+            var note = new Rect(first.xMax + 10f, first.y, card.xMax - first.xMax - 30f, 26f);
+            HudSkin.Label(note, "1re fois ?", HudSkin.Text(HudFont.ExtraBold, 18, TextAnchor.MiddleLeft), Palette.Moutarde);
+            GUIStyle wrapped = HudSkin.Text(HudFont.Medium, 14, TextAnchor.UpperLeft, true);
+            HudSkin.Label(new Rect(note.x, note.yMax + 2f, note.width, 76f), "Scanne d'abord ce code pour préparer ton téléphone.",
+                wrapped, Palette.GrisClair);
         }
 
         /// <summary>Les quatre places : qui a son téléphone, qui sera joué par l'ordinateur.</summary>
@@ -614,6 +646,23 @@ namespace TennisPhone
             }
 
             return controllerQr;
+        }
+
+        /// <summary>Code QR de la page qui prépare un téléphone (certificat du jeu).</summary>
+        Texture2D SetupQrTexture(string url)
+        {
+            if (setupQr == null || setupQrUrl != url)
+            {
+                if (setupQr != null)
+                {
+                    Destroy(setupQr);
+                }
+
+                setupQr = SensorDebugScreen.BuildQrTexture(url);
+                setupQrUrl = url;
+            }
+
+            return setupQr;
         }
 
         // ---------------------------------------------------------------- Résultat
