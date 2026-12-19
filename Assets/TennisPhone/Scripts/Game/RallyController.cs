@@ -51,6 +51,7 @@ namespace TennisPhone
         GameScreen screen = GameScreen.Menu;
         MatchMode mode = MatchMode.Solo;
         AiDifficulty difficulty;
+        int gamesToWin;
         bool paused;
         bool demo;
         float setOverTime = -1f;
@@ -131,6 +132,32 @@ namespace TennisPhone
                     engine.Difficulty = value;
                 }
             }
+        }
+
+        /// <summary>Longueurs de match proposées à l'accueil : nombre de jeux à gagner.</summary>
+        public static readonly int[] MatchLengths = { 1, 2, 3, 6 };
+
+        /// <summary>Nombre de jeux à gagner pour remporter le match (choisi à l'accueil).</summary>
+        public int GamesToWin
+        {
+            get => gamesToWin;
+            set
+            {
+                gamesToWin = Mathf.Max(1, value);
+                if (engine != null)
+                {
+                    engine.GamesToWin = gamesToWin;
+                }
+
+                PlayerPrefs.SetInt("match.jeux", gamesToWin);
+            }
+        }
+
+        /// <summary>Passe à la longueur de match suivante : 1, 2, 3 ou 6 jeux gagnants.</summary>
+        public void CycleGames()
+        {
+            int index = System.Array.IndexOf(MatchLengths, gamesToWin);
+            GamesToWin = MatchLengths[(index + 1) % MatchLengths.Length];
         }
 
         /// <summary>Mode démonstration : le jeu fait les gestes à la place des joueurs (touche T).</summary>
@@ -379,6 +406,7 @@ namespace TennisPhone
             }
 
             difficulty = config.aiDifficulty;
+            gamesToWin = Mathf.Max(1, PlayerPrefs.GetInt("match.jeux", config.gamesToWinSet));
             CreateEngine();
         }
 
@@ -423,6 +451,10 @@ namespace TennisPhone
             MatchMode engineMode = screen == GameScreen.Menu ? MatchMode.Solo : mode;
             engine = new MatchEngine(config, engineMode, System.Environment.TickCount);
             engine.Difficulty = screen == GameScreen.Menu ? AiDifficulty.Hard : difficulty;
+            engine.GamesToWin = gamesToWin;
+
+            // Le moteur a déjà ouvert son set avec la longueur par défaut : on le rouvre à la bonne.
+            engine.StartSet();
             Subscribe(engine);
             setOverTime = -1f;
             paused = false;
@@ -722,6 +754,13 @@ namespace TennisPhone
                 case "level":
                     CycleDifficulty();
                     break;
+                case "games":
+                    if (screen == GameScreen.Menu)
+                    {
+                        CycleGames();
+                    }
+
+                    break;
                 case "skip":
                     Skip();
                     break;
@@ -856,6 +895,11 @@ namespace TennisPhone
                     if (Input.GetKeyDown(KeyCode.D))
                     {
                         CycleDifficulty();
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.J))
+                    {
+                        CycleGames();
                     }
 
                     // Le PC a plusieurs réseaux : A donne aux téléphones l'adresse suivante.

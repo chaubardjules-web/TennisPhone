@@ -66,12 +66,15 @@ namespace TennisPhone
         // Cadrage en écran scindé : chaque moitié est plus haute que large, la caméra monte et s'ouvre.
         // Vues scindées. En double, la caméra recule pour montrer les deux partenaires ; en duel,
         // elle se rapproche de son joueur et le suit sur la largeur.
-        const float SplitFieldOfView = 46f;
-        static readonly Vector3 SplitCameraPosition = new Vector3(0f, 5.4f, -23.2f);
-        static readonly Vector3 SplitCameraTarget = new Vector3(0f, 0f, -2.5f);
-        const float DuelFieldOfView = 48f;
-        static readonly Vector3 DuelCameraPosition = new Vector3(0f, 4.7f, -21.2f);
-        static readonly Vector3 DuelCameraTarget = new Vector3(0f, 0.3f, -1f);
+        static readonly Vector3 EveningCameraPosition = new Vector3(0f, 3f, -18f);
+        const float EveningFieldOfView = 50f;
+        static readonly Vector3 EveningCameraTarget = new Vector3(0f, 0.8f, 0f);
+        const float SplitFieldOfView = 47f;
+        static readonly Vector3 SplitCameraPosition = new Vector3(0f, 4.8f, -22.6f);
+        static readonly Vector3 SplitCameraTarget = new Vector3(0f, 0.4f, -2f);
+        const float DuelFieldOfView = 50f;
+        static readonly Vector3 DuelCameraPosition = new Vector3(0f, 3.8f, -19.8f);
+        static readonly Vector3 DuelCameraTarget = new Vector3(0f, 0.7f, 0f);
 
         [Tooltip("Décor et lumière : stade de jour, ou soir des lampions.")]
         [SerializeField] Ambiance ambiance = Ambiance.Soir;
@@ -126,6 +129,7 @@ namespace TennisPhone
 
         readonly Camera[] views = new Camera[2];
         readonly float[] cameraOffsets = new float[2];
+        readonly float[] cameraRetreats = new float[2];
         Vector3 homePosition;
         Quaternion homeRotation;
         float homeFieldOfView = 40f;
@@ -200,6 +204,15 @@ namespace TennisPhone
 
             Palette.Surface = surface;
             Palette.Evening = ambiance == Ambiance.Soir;
+            if (Palette.Evening)
+            {
+                // Le soir, la caméra regarde un peu plus haut : le ciel, les arbres et les
+                // projecteurs entrent dans l'image, comme sur la proposition validée.
+                homePosition = EveningCameraPosition;
+                homeRotation = Quaternion.LookRotation(EveningCameraTarget - EveningCameraPosition);
+                homeFieldOfView = EveningFieldOfView;
+            }
+
             Atmosphere.Apply(ambiance, main, sun);
             Atmosphere.ApplyShadowQuality();
             main.farClipPlane = DecorBuilder.SkyDistance + 60f;
@@ -235,6 +248,20 @@ namespace TennisPhone
             var second = new GameObject("Caméra du camp d'en face").AddComponent<Camera>();
             second.CopyFrom(main);
             second.enabled = false;
+            if (Palette.Evening)
+            {
+                // Le soir, l'image garde ses lumières vives (au-delà du blanc) et reçoit sa finition.
+                // Les bords sont lissés par la finition : l'anticrénelage de la carte graphique,
+                // coûteux sur une puce intégrée avec une image à grande dynamique, est coupé.
+                QualitySettings.antiAliasing = 0;
+                foreach (Camera view in new[] { main, second })
+                {
+                    view.allowHDR = true;
+                    view.allowMSAA = false;
+                    view.gameObject.AddComponent<NightGrade>();
+                }
+            }
+
             views[0] = main;
             views[1] = second;
 
@@ -1325,7 +1352,7 @@ namespace TennisPhone
                 }
 
                 // Une demi-vue est étroite : la caméra suit ses joueurs de plus près.
-                float target = follow * (close ? 0.75f : (split ? 0.5f : 0.45f));
+                float target = follow * (close ? 0.75f : (split ? 0.5f : (Palette.Evening ? 0.7f : 0.45f)));
                 if (rally.Attract)
                 {
                     // Derrière l'accueil, la caméra se promène doucement.
@@ -1333,6 +1360,20 @@ namespace TennisPhone
                 }
 
                 cameraOffsets[i] = Mathf.Lerp(cameraOffsets[i], target, 1f - Mathf.Exp(-4f * deltaTime));
+
+                // Quand un joueur recule loin derrière sa ligne de fond, la caméra recule avec lui,
+                // sans passer derrière le mur : il reste entier dans l'image.
+                float deepest = 0f;
+                foreach (Athlete athlete in members)
+                {
+                    deepest = Mathf.Max(deepest, Mathf.Abs(athlete.Position.z) - (config.courtLength * 0.5f + 0.6f));
+                }
+
+                float room = Mathf.Max(0f, 24.9f - Mathf.Abs(position.z));
+                cameraRetreats[i] = Mathf.Lerp(cameraRetreats[i], Mathf.Clamp(deepest, 0f, room), 1f - Mathf.Exp(-3f * deltaTime));
+                Vector3 backward = -(rotation * Vector3.forward);
+                backward.y = 0f;
+                position += backward.normalized * cameraRetreats[i];
                 Camera view = views[i];
                 view.fieldOfView = close ? DuelFieldOfView : (split ? SplitFieldOfView : homeFieldOfView);
                 view.transform.SetPositionAndRotation(

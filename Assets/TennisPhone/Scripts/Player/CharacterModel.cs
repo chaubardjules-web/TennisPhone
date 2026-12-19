@@ -45,6 +45,7 @@ namespace TennisPhone
         float ShoulderBack;
         Vector3 faceCenter = new Vector3(0f, 0.17f, 0.06f);
         bool modelled;
+        string look = string.Empty;
         Mood mood;
 
         readonly Transform root;
@@ -133,6 +134,7 @@ namespace TennisPhone
             }
 
             root.localScale = Vector3.one * (skin.Height > 0f ? skin.Height : 1f);
+            look = skin.Look;
             CharacterMesh model = CharacterMesh.Load(skin.Model);
             if (model != null)
             {
@@ -387,7 +389,7 @@ namespace TennisPhone
             var renderer = skinObject.AddComponent<SkinnedMeshRenderer>();
             renderer.sharedMesh = model.Mesh;
             // Une matière par joueur : le polo prend la couleur de son équipe.
-            var material = new Material(model.Material);
+            var material = new Material(model.MaterialFor(look));
             material.SetColor("_Team", Color.Lerp(Color.white, teamColor, 0.8f));
             renderer.sharedMaterial = material;
             renderer.bones = bones;

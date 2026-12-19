@@ -161,7 +161,7 @@ namespace TennisPhone
         const float FaultPause = 1.3f;
         const float MaxFlightTime = 9f;
         const float InPlaceDistance = 0.35f;
-        const float GamePauseExtra = 1.4f;
+        const float GamePauseExtra = 3f;
         const float SkipRemaining = 0.25f;
 
         readonly GameplayConfig config;
@@ -419,10 +419,13 @@ namespace TennisPhone
 
         // ---------------------------------------------------------------- Déroulement
 
+        /// <summary>Nombre de jeux à gagner pour ce match ; 0 : la valeur de la configuration.</summary>
+        public int GamesToWin;
+
         /// <summary>Commence un nouveau set.</summary>
         public void StartSet()
         {
-            score = new MatchScore(config.gamesToWinSet, config.setRequiresTwoGameLead, config.playerServesFirst ? 0 : 1);
+            score = new MatchScore(GamesToWin > 0 ? GamesToWin : config.gamesToWinSet, config.setRequiresTwoGameLead, config.playerServesFirst ? 0 : 1);
             LongestRally = 0;
             faultCount = 0;
             serviceGames[0] = 0;
@@ -1187,7 +1190,12 @@ namespace TennisPhone
             switch (phase)
             {
                 case Phase.PointOver:
-                    SkipPause();
+                    // Seul un vrai joueur passe la célébration : en démonstration, elle va au bout.
+                    if (athlete.Bot == null)
+                    {
+                        SkipPause();
+                    }
+
                     return;
 
                 case Phase.Toss:

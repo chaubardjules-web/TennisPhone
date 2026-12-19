@@ -16,6 +16,9 @@ namespace TennisPhone
 
         public Color[] LanternColors;
 
+        /// <summary>Matière des ampoules des guirlandes du soir : leur force pulse à la fin d'un set.</summary>
+        public Material BulbMaterial;
+
         /// <summary>Émission d'un lampion au repos, en part de sa couleur.</summary>
         public float LanternGlow;
 
@@ -60,6 +63,11 @@ namespace TennisPhone
             var decor = new DecorVisual { Root = new GameObject("Décor").transform };
             Transform root = decor.Root;
 
+            if (!day && BuildNight(decor, root))
+            {
+                return decor;
+            }
+
             CourtBuilder.Box(root, "Pré", new Vector3(0f, -0.11f, 0f), new Vector3(360f, 0.1f, 420f),
                 day ? Palette.PreJour : Palette.Pre);
 
@@ -75,7 +83,7 @@ namespace TennisPhone
             BuildLanterns(decor, Group(root, "Lampions"), 13.9f);
             if (!day)
             {
-                BuildFloodlights(Group(root, "Projecteurs"));
+                BuildSimpleFloodlights(Group(root, "Projecteurs"));
             }
 
             BuildDistance(Group(root, "Lointain"), day);
@@ -83,8 +91,522 @@ namespace TennisPhone
             return decor;
         }
 
-        /// <summary>Quatre mâts aux coins du stade, chacun avec sa rampe de lampes tournée vers le court.</summary>
-        static void BuildFloodlights(Transform parent)
+        // ---------------------------------------------------------------- Stade de nuit
+
+        /// <summary>Écart entre deux spectateurs d'un même rang, et taille de leur silhouette.</summary>
+        const float SeatPitch = 0.3f;
+        const float SpectatorHeight = 0.86f;
+        const float SpectatorWidth = 0.344f;
+
+        /// <summary>Cases de l'image du public : 10 par rangée, 2 rangées, 204 points de large sur 2048.</summary>
+        const int CrowdColumns = 10;
+        const int CrowdRows = 2;
+        const float CrowdCellWidth = 204f / 2048f;
+
+        /// <summary>Part basse de la case occupée par un spectateur assis (le haut sert aux bras levés).</summary>
+        const float SeatedPart = 0.79f;
+
+        /// <summary>
+        /// Le stade validé : tribunes en bois pleines de monde sur les quatre côtés, mur de toile
+        /// verte et rambarde au pied, guirlandes d'ampoules en haut, rideau d'arbres, ciel de
+        /// crépuscule et quatre mâts de projecteurs. Renvoie false si les images du public
+        /// manquent : le décor simple prend alors le relais.
+        /// </summary>
+        static bool BuildNight(DecorVisual decor, Transform root)
+        {
+            Texture2D seatedImage = Textures.Load("public_assis", false);
+            Texture2D cheeringImage = Textures.Load("public_debout", false);
+            Material seated = Palette.NewSprite(seatedImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
+            Material cheering = Palette.NewSprite(cheeringImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
+            if (seated == null || cheering == null)
+            {
+                return false;
+            }
+
+            seated.SetFloat("_Saturation", 0.62f);
+            cheering.SetFloat("_Saturation", 0.62f);
+
+            decor.LanternMaterials = new Material[0];
+            decor.LanternColors = new Color[0];
+            decor.LanternGlow = 1f;
+
+            Material wood = Palette.NewWorldTex(Palette.Hex(0xC98F58), Textures.Wood, 1f);
+            Material darkWood = Palette.NewWorldTex(Palette.Hex(0x8A5D3A), Textures.Wood, 1f);
+            Material canvas = Palette.NewWorldTex(Palette.Hex(0x23624B), Textures.Canvas, 5f);
+            var night = new NightParts
+            {
+                Wood = wood, DarkWood = darkWood, Canvas = canvas, Seated = seated, Cheering = cheering,
+                Stairs = Palette.NewWorldTex(Palette.Hex(0xE2B27C), Textures.Wood, 1f),
+            };
+
+            // Sol : le gazon jusqu'au pied des tribunes, puis un pré sombre.
+            Transform lawn = CourtBuilder.Box(root, "Gazon", new Vector3(0f, -0.07f, 0f), new Vector3(34f, 0.1f, 58f), Palette.Court);
+            lawn.GetComponent<Renderer>().sharedMaterial = Palette.Ground;
+            CourtBuilder.Box(root, "Pré", new Vector3(0f, -0.13f, 0f), new Vector3(360f, 0.1f, 420f), Palette.Hex(0x16301F));
+
+            var random = new System.Random(7);
+            Transform stands = Group(root, "Tribunes");
+            foreach (float side in new[] { -1f, 1f })
+            {
+                NightStand(decor, night, Group(stands, side < 0f ? "Tribune de gauche" : "Tribune de droite"),
+                    new Vector3(side * 8.15f, 0f, 0f), Vector3.right * side, 46f, 8, 1.05f, new[] { -11.5f, 11.5f }, 1f, random);
+            }
+
+            foreach (float end in Ends)
+            {
+                NightStand(decor, night, Group(stands, "Tribune du fond"), new Vector3(0f, 0f, end * BackHedgeZ),
+                    Vector3.forward * end, 37f, 7, 2.3f, new[] { 0f }, 0.84f, random);
+            }
+
+            Material rail = Palette.NewSprite(Textures.Railing, Palette.Hex(0xC98445), 0.5f, 0f);
+            night.Rails.Build(root, "Rambardes", rail, 1f);
+
+            BuildBoards(Group(root, "Bandeaux"), true);
+            Transform courtside = Group(root, "Bord du court");
+            BuildCourtside(night, courtside);
+            BuildTreeLine(Group(root, "Arbres"));
+            BuildNightSky(Group(root, "Ciel"));
+            BuildFloodlights(Group(root, "Projecteurs"), night.Lamps);
+
+            decor.BulbMaterial = Palette.NewGlow(BulbIntensity);
+            night.Bulbs.Build(root, "Ampoules", decor.BulbMaterial, 1f);
+            night.Lamps.Build(root, "Lampes des projecteurs", Palette.NewGlow(3f), 12f);
+
+            // Seul ce qui est posé sur le court porte une ombre (chaise d'arbitre, bancs, juges) :
+            // les ombres des tribunes coûteraient cher sans rien montrer.
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>())
+            {
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            foreach (MeshRenderer renderer in courtside.GetComponentsInChildren<MeshRenderer>())
+            {
+                bool flat = renderer.sharedMaterial != null && renderer.sharedMaterial.shader.name == "TennisPhone/Sprite";
+                bool tent = renderer.transform.parent != null && renderer.transform.parent.name == "Tente";
+                if (!flat && !tent)
+                {
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Force des ampoules des guirlandes au repos.</summary>
+        public const float BulbIntensity = 1.5f;
+
+        /// <summary>Ce que les tribunes de nuit partagent : matières et maillages communs.</summary>
+        sealed class NightParts
+        {
+            public Material Wood;
+            public Material DarkWood;
+            public Material Canvas;
+            public Material Stairs;
+            public Material Seated;
+            public Material Cheering;
+            public readonly SpriteMesh Rails = new SpriteMesh();
+            public readonly SpriteMesh Bulbs = new SpriteMesh();
+            public readonly SpriteMesh Lamps = new SpriteMesh();
+        }
+
+        /// <summary>
+        /// Une tribune de nuit : mur de toile et rambarde au pied, marches en bois, un spectateur
+        /// par place (une silhouette assise, et sa jumelle bras levés pour les gros points),
+        /// des escaliers, un mur de fond et une guirlande d'ampoules au-dessus.
+        /// </summary>
+        static void NightStand(DecorVisual decor, NightParts night, Transform parent, Vector3 inner, Vector3 outward,
+            float length, int tiers, float baseHeight, float[] aisles, float light, System.Random random)
+        {
+            const float depth = 0.78f;
+            const float rise = 0.42f;
+            Quaternion rotation = Quaternion.LookRotation(outward);
+            Vector3 along = rotation * Vector3.right;
+
+            // Mur de toile au pied, coiffé d'une lisse en bois, et rambarde devant le premier rang.
+            Transform wall = CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Mur de toile",
+                inner - outward * 0.1f + Vector3.up * (baseHeight * 0.5f), rotation, new Vector3(length, baseHeight, 0.2f), night.Canvas);
+            wall.GetComponent<Renderer>().sharedMaterial = night.Canvas;
+            Transform cap = CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Lisse", inner - outward * 0.1f + Vector3.up * (baseHeight + 0.03f),
+                rotation, new Vector3(length, 0.06f, 0.3f), night.Wood);
+            cap.GetComponent<Renderer>().sharedMaterial = night.Wood;
+            Vector3 railFrom = inner - along * (length * 0.5f) + Vector3.up * (baseHeight + 0.06f) - outward * 0.02f;
+            night.Rails.AddWall(railFrom, railFrom + along * length, 0.5f, new Rect(0f, 0f, length, 1f), Color.white);
+
+            var seatedGroups = new SpriteMesh[CrowdGroups];
+            var cheeringGroups = new SpriteMesh[CrowdGroups];
+            for (int i = 0; i < CrowdGroups; i++)
+            {
+                seatedGroups[i] = new SpriteMesh();
+                cheeringGroups[i] = new SpriteMesh();
+            }
+
+            int seats = Mathf.FloorToInt(length / SeatPitch) - 1;
+            for (int tier = 0; tier < tiers; tier++)
+            {
+                float top = baseHeight + rise * (tier + 1);
+                Vector3 center = inner + outward * (depth * (tier + 0.5f));
+                Transform step = CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Marche " + (tier + 1), center + Vector3.up * (top * 0.5f),
+                    rotation, new Vector3(length, top, depth), night.Wood);
+                step.GetComponent<Renderer>().sharedMaterial = tier % 2 == 0 ? night.Wood : night.DarkWood;
+
+                foreach (float a in aisles)
+                {
+                    Transform tread = CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Marche d'escalier",
+                        center + along * a + outward * (depth * 0.25f) + Vector3.up * (top + rise * 0.25f), rotation,
+                        new Vector3(1.1f, rise * 0.5f, depth * 0.5f), night.Wood);
+                    tread.GetComponent<Renderer>().sharedMaterial = night.Stairs;
+                }
+
+                // Plus on monte, moins les projecteurs éclairent le public.
+                float shade = light * Mathf.Lerp(1f, 0.74f, tier / (float)(tiers - 1));
+                for (int seat = 0; seat < seats; seat++)
+                {
+                    float offset = (seat - (seats - 1) * 0.5f) * SeatPitch;
+                    bool aisle = false;
+                    foreach (float a in aisles)
+                    {
+                        aisle |= Mathf.Abs(offset - a) < 0.6f;
+                    }
+
+                    // Les escaliers restent libres ; une place sur quinze est vide.
+                    if (aisle || random.Next(15) == 0)
+                    {
+                        continue;
+                    }
+
+                    // Un rang sur deux est décalé d'une demi-place, et chaque voisin d'un rien en profondeur.
+                    Vector3 foot = center + along * (offset + (tier % 2) * SeatPitch * 0.5f) + Vector3.up * top
+                        + outward * (-0.12f + (seat % 2) * 0.05f);
+                    int person = random.Next(CrowdColumns * CrowdRows);
+                    var cell = new Rect((person % CrowdColumns) * CrowdCellWidth, (CrowdRows - 1 - person / CrowdColumns) / (float)CrowdRows,
+                        CrowdCellWidth, 1f / CrowdRows);
+                    bool mirrored = random.Next(2) == 0;
+                    if (mirrored)
+                    {
+                        cell = new Rect(cell.xMax, cell.y, -cell.width, cell.height);
+                    }
+
+                    float tone = shade * (0.9f + 0.14f * (float)random.NextDouble());
+                    float size = 0.94f + 0.12f * (float)random.NextDouble();
+                    var color = new Color(tone, tone * 0.98f, tone * 0.95f, 1f);
+                    int group = random.Next(CrowdGroups);
+                    var seatedCell = new Rect(cell.x, cell.y, cell.width, cell.height * SeatedPart);
+                    seatedGroups[group].AddStanding(foot, -outward, SpectatorWidth * size, SpectatorHeight * size * SeatedPart, seatedCell, color);
+                    cheeringGroups[group].AddStanding(foot, -outward, SpectatorWidth * size, SpectatorHeight * size, cell, color);
+
+                    // De temps en temps, un spectateur tient une pancarte au-dessus de sa tête.
+                    if (tier >= 2 && random.Next(70) == 0)
+                    {
+                        string text = SignTexts[decor.Signs.Count % SignTexts.Length];
+                        bool brand = text == SignBuilder.DeloitteDigital;
+                        Transform sign = SignBuilder.Board(parent, "Pancarte", foot + Vector3.up * 0.95f,
+                            Quaternion.LookRotation(outward), new Vector2(1.25f, 0.5f), text,
+                            brand ? Palette.Encre : Palette.Blanc, brand ? Palette.Blanc : Palette.Encre);
+                        decor.Signs.Add(sign);
+                    }
+                }
+            }
+
+            for (int i = 0; i < CrowdGroups; i++)
+            {
+                Transform group = Group(parent, "Public " + (i + 1));
+                Transform rest = seatedGroups[i].Build(group, "Assis", night.Seated, 2f);
+                Transform up = cheeringGroups[i].Build(group, "Bras levés", night.Cheering, 2f);
+                if (rest == null || up == null)
+                {
+                    continue;
+                }
+
+                up.gameObject.SetActive(false);
+                decor.Spectators.Add(group);
+                decor.CrowdArms.Add(up.gameObject);
+                decor.CrowdRestArms.Add(rest.gameObject);
+            }
+
+            // Mur de fond, puis la guirlande : des poteaux, un câble qui pend, une ampoule tous les 60 cm.
+            float wallHeight = baseHeight + rise * tiers + 1f;
+            Vector3 back = inner + outward * (depth * tiers + 0.1f);
+            Transform backWall = CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Mur de fond", back + Vector3.up * (wallHeight * 0.5f),
+                rotation, new Vector3(length, wallHeight, 0.2f), night.DarkWood);
+            backWall.GetComponent<Renderer>().sharedMaterial = night.DarkWood;
+
+            const float postHeight = 1.5f;
+            int spans = Mathf.Max(1, Mathf.RoundToInt(length / 7.6f));
+            float span = length / spans;
+            var warm = new Color(1f, 0.82f, 0.5f, 1f);
+            for (int i = 0; i <= spans; i++)
+            {
+                Vector3 foot = back + along * (-length * 0.5f + i * span) + Vector3.up * wallHeight;
+                CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Poteau de guirlande", foot + Vector3.up * (postHeight * 0.5f),
+                    rotation, new Vector3(0.09f, postHeight, 0.09f), Palette.BoisFonce);
+                if (i == spans)
+                {
+                    break;
+                }
+
+                Vector3 from = foot + Vector3.up * postHeight;
+                Vector3 to = from + along * span;
+                int bulbs = Mathf.RoundToInt(span / 0.95f);
+                for (int b = 0; b < bulbs; b++)
+                {
+                    night.Bulbs.AddDisc(CablePoint(from, to, 0.55f, (b + 0.5f) / bulbs), 1.15f, warm);
+                }
+
+                for (int c = 0; c < CableSegments; c++)
+                {
+                    Vector3 a = CablePoint(from, to, 0.55f, c / (float)CableSegments);
+                    Vector3 b = CablePoint(from, to, 0.55f, (c + 1) / (float)CableSegments);
+                    CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Câble", (a + b) * 0.5f + Vector3.up * 0.05f,
+                        Quaternion.LookRotation(b - a), new Vector3(0.02f, 0.02f, (b - a).magnitude), Palette.Encre);
+                }
+            }
+        }
+
+        /// <summary>Poutre droite entre deux points.</summary>
+        static Transform Beam(Transform parent, string name, Vector3 from, Vector3 to, float thickness, Material material)
+        {
+            return CourtBuilder.Primitive(PrimitiveType.Cube, parent, name, (from + to) * 0.5f,
+                Quaternion.LookRotation(to - from), new Vector3(thickness, thickness, (to - from).magnitude), material);
+        }
+
+        static Transform Block(Transform parent, string name, Vector3 center, Vector3 size, Material material)
+        {
+            return CourtBuilder.Primitive(PrimitiveType.Cube, parent, name, center, Quaternion.identity, size, material);
+        }
+
+        /// <summary>Case de l'image du public pour le spectateur numéro « person ».</summary>
+        static Rect CrowdCell(int person)
+        {
+            return new Rect((person % CrowdColumns) * CrowdCellWidth, (CrowdRows - 1 - person / CrowdColumns) / (float)CrowdRows,
+                CrowdCellWidth, 1f / CrowdRows);
+        }
+
+        /// <summary>
+        /// Ce qui entoure le court pendant un vrai match : la chaise d'arbitre et son arbitre,
+        /// les bancs des joueurs avec leurs sacs, les juges de ligne au pied du mur du fond,
+        /// une tente blanche dans chaque tribune de côté.
+        /// </summary>
+        static void BuildCourtside(NightParts night, Transform parent)
+        {
+            Material wood = night.Wood;
+            Material trousers = Palette.Mat(Palette.Hex(0x1E2A44));
+            Material white = Palette.Mat(Palette.Hex(0xF4F1EA));
+            var people = new SpriteMesh();
+
+            // Chaise d'arbitre : haute, en bois, pieds écartés, échelle derrière, dans l'axe du filet.
+            Transform chair = Group(parent, "Chaise d'arbitre");
+            var c = new Vector3(7.08f, 0f, 0f);
+            const float seat = 1.86f;
+            foreach (float dz in new[] { -1f, 1f })
+            {
+                Vector3 frontFoot = c + new Vector3(-0.56f, 0f, dz * 0.47f);
+                Vector3 backFoot = c + new Vector3(0.5f, 0f, dz * 0.47f);
+                Vector3 frontTop = c + new Vector3(-0.3f, seat, dz * 0.35f);
+                Vector3 backTop = c + new Vector3(0.32f, seat, dz * 0.35f);
+                Beam(chair, "Pied", frontFoot, frontTop, 0.075f, wood);
+                Beam(chair, "Pied", backFoot, backTop, 0.075f, wood);
+                Beam(chair, "Croisillon", Vector3.Lerp(frontFoot, frontTop, 0.12f), Vector3.Lerp(backFoot, backTop, 0.8f), 0.05f, wood);
+                Beam(chair, "Traverse", Vector3.Lerp(frontFoot, frontTop, 0.5f), Vector3.Lerp(backFoot, backTop, 0.5f), 0.05f, wood);
+                Beam(chair, "Accoudoir", c + new Vector3(-0.3f, seat + 0.3f, dz * 0.36f), c + new Vector3(0.34f, seat + 0.3f, dz * 0.36f), 0.06f, wood);
+                Beam(chair, "Montant d'accoudoir", c + new Vector3(-0.28f, seat, dz * 0.36f), c + new Vector3(-0.28f, seat + 0.3f, dz * 0.36f), 0.05f, wood);
+            }
+
+            for (int rung = 1; rung <= 5; rung++)
+            {
+                float u = rung / 6f;
+                float x = Mathf.Lerp(0.5f, 0.32f, u);
+                float z = Mathf.Lerp(0.47f, 0.35f, u);
+                Beam(chair, "Barreau d'échelle", c + new Vector3(x, seat * u, -z), c + new Vector3(x, seat * u, z), 0.05f, wood);
+            }
+
+            Block(chair, "Assise", c + new Vector3(0.01f, seat + 0.03f, 0f), new Vector3(0.7f, 0.07f, 0.78f), wood);
+            Block(chair, "Dossier", c + new Vector3(0.35f, seat + 0.42f, 0f), new Vector3(0.06f, 0.74f, 0.78f), wood);
+            Block(chair, "Repose-pieds", c + new Vector3(-0.42f, seat - 0.5f, 0f), new Vector3(0.32f, 0.05f, 0.78f), wood);
+            Block(chair, "Tablette", c + new Vector3(-0.2f, seat + 0.32f, 0.44f), new Vector3(0.3f, 0.03f, 0.2f), white);
+
+            // L'arbitre : une silhouette assise, ses jambes vers le court.
+            people.AddStanding(c + new Vector3(0.08f, seat + 0.05f, 0f), Vector3.left, SpectatorWidth * 1.06f, SpectatorHeight * 1.06f,
+                CrowdCell(3), new Color(0.92f, 0.9f, 0.86f, 1f));
+            foreach (float dz in new[] { -0.11f, 0.11f })
+            {
+                Beam(chair, "Cuisse de l'arbitre", c + new Vector3(0.06f, seat + 0.14f, dz), c + new Vector3(-0.36f, seat + 0.12f, dz), 0.15f, trousers);
+                Beam(chair, "Jambe de l'arbitre", c + new Vector3(-0.36f, seat + 0.12f, dz), c + new Vector3(-0.42f, seat - 0.44f, dz), 0.12f, trousers);
+                Block(chair, "Chaussure de l'arbitre", c + new Vector3(-0.47f, seat - 0.44f, dz), new Vector3(0.24f, 0.08f, 0.1f), white);
+            }
+
+            // Bancs des joueurs, de chaque côté de la chaise, contre le mur : un sac, une serviette, une glacière.
+            Color[] bags = { Palette.Hex(0xC6352F), Palette.Hex(0x274C9C) };
+            for (int i = 0; i < 2; i++)
+            {
+                float z = i == 0 ? -3.4f : 3.4f;
+                Transform bench = Group(parent, "Banc");
+                Block(bench, "Assise", new Vector3(7.42f, 0.45f, z), new Vector3(0.46f, 0.06f, 1.9f), wood);
+                Block(bench, "Dossier", new Vector3(7.66f, 0.78f, z), new Vector3(0.06f, 0.36f, 1.9f), wood);
+                foreach (float dz in new[] { -0.8f, 0.8f })
+                {
+                    Block(bench, "Pied", new Vector3(7.42f, 0.22f, z + dz), new Vector3(0.42f, 0.44f, 0.07f), wood);
+                }
+
+                Block(bench, "Sac", new Vector3(7.4f, 0.64f, z + 0.45f), new Vector3(0.36f, 0.32f, 0.72f), Palette.Mat(bags[i]));
+                Block(bench, "Serviette", new Vector3(7.4f, 0.5f, z - 0.4f), new Vector3(0.4f, 0.05f, 0.5f), white);
+                Block(bench, "Glacière", new Vector3(7.45f, 0.24f, z - (i == 0 ? -1.35f : 1.35f)), new Vector3(0.42f, 0.48f, 0.56f), white);
+                Block(bench, "Couvercle", new Vector3(7.45f, 0.5f, z - (i == 0 ? -1.35f : 1.35f)), new Vector3(0.44f, 0.05f, 0.58f), Palette.Mat(Palette.Hex(0x2E63B8)));
+            }
+
+            // Juges de ligne : assis au pied du mur du fond, dans les coins, en tenue sombre.
+            var uniform = new Color(0.34f, 0.4f, 0.62f, 1f);
+            int judge = 0;
+            foreach (float end in Ends)
+            {
+                foreach (float x in new[] { -7.2f, -5.9f, 5.9f, 7.2f })
+                {
+                    var foot = new Vector3(x, 0f, end * (BackHedgeZ - 0.62f));
+                    Transform stool = Group(parent, "Juge de ligne");
+                    Block(stool, "Chaise", foot + new Vector3(0f, 0.23f, 0f), new Vector3(0.42f, 0.46f, 0.42f), wood);
+                    people.AddStanding(foot + new Vector3(0f, 0.44f, 0f), Vector3.back * end, SpectatorWidth, SpectatorHeight,
+                        CrowdCell(5 + (judge++ * 3) % 12), uniform);
+                    foreach (float dx in new[] { -0.1f, 0.1f })
+                    {
+                        Vector3 knee = foot + new Vector3(dx, 0.52f, -end * 0.4f);
+                        Beam(stool, "Cuisse", foot + new Vector3(dx, 0.54f, 0f), knee, 0.14f, trousers);
+                        Beam(stool, "Jambe", knee, knee + new Vector3(0f, -0.5f, 0f), 0.12f, trousers);
+                    }
+                }
+            }
+
+            people.Build(parent, "Arbitre et juges", night.Seated, 2f);
+
+            // Tente blanche en haut de chaque tribune de côté, vers le camp de droite pour l'une, de gauche pour l'autre.
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Transform tent = Group(parent, "Tente");
+                float z = -side * 6f;
+                float front = side * 11.8f;
+                float back = side * 14.3f;
+                foreach (float dz in new[] { -2.1f, 2.1f })
+                {
+                    Beam(tent, "Poteau", new Vector3(front, 3.1f, z + dz), new Vector3(front, 6.5f, z + dz), 0.09f, white);
+                    Beam(tent, "Poteau", new Vector3(back, 4.4f, z + dz), new Vector3(back, 6.5f, z + dz), 0.09f, white);
+                }
+
+                // Toit à deux pans.
+                var ridge = new Vector3((front + back) * 0.5f, 7.35f, z);
+                foreach (float edge in new[] { front - side * 0.3f, back + side * 0.3f })
+                {
+                    Vector3 low = new Vector3(edge, 6.5f, z);
+                    Transform pan = CourtBuilder.Primitive(PrimitiveType.Cube, tent, "Pan de toit", (low + ridge) * 0.5f,
+                        Quaternion.LookRotation(Vector3.forward, Vector3.Cross(Vector3.forward, ridge - low)),
+                        new Vector3((ridge - low).magnitude, 0.07f, 4.8f), white);
+                    pan.GetComponent<Renderer>().sharedMaterial = white;
+                }
+
+                Block(tent, "Lambrequin", new Vector3(front - side * 0.3f, 6.36f, z), new Vector3(0.05f, 0.3f, 4.8f), white);
+            }
+        }
+
+        /// <summary>Rideau d'arbres derrière les tribunes, sur les quatre côtés : une image répétée en miroir.</summary>
+        static void BuildTreeLine(Transform parent)
+        {
+            Texture2D image = Textures.Load("arbres", true);
+            if (image == null)
+            {
+                return;
+            }
+
+            image.wrapModeU = TextureWrapMode.Mirror;
+            image.wrapModeV = TextureWrapMode.Clamp;
+            Material material = Palette.NewSprite(image, Color.white, 0.5f, 0f);
+            var trees = new SpriteMesh();
+            const float height = 12.5f;
+            const float tile = 25f;
+            var near = new Color(0.4f, 0.45f, 0.42f, 1f);
+            var far = new Color(0.27f, 0.32f, 0.36f, 1f);
+            foreach (float end in Ends)
+            {
+                trees.AddWall(new Vector3(-75f, -0.5f, end * 44f), new Vector3(75f, -0.5f, end * 44f), height, new Rect(0.3f, 0.02f, 150f / tile, 0.97f), near);
+                trees.AddWall(new Vector3(-90f, -0.5f, end * 58f), new Vector3(90f, -0.5f, end * 58f), height * 1.5f, new Rect(0.9f, 0.02f, 180f / (tile * 1.5f), 0.97f), far);
+            }
+
+            foreach (float side in new[] { -1f, 1f })
+            {
+                trees.AddWall(new Vector3(side * 22f, -0.5f, -58f), new Vector3(side * 22f, -0.5f, 58f), height, new Rect(0.1f, 0.02f, 116f / tile, 0.97f), near);
+            }
+
+            trees.Build(parent, "Rideau d'arbres", material, 1f);
+        }
+
+        /// <summary>Distance du centre aux quatre panneaux du ciel du soir.</summary>
+        const float NightSkyDistance = 140f;
+
+        /// <summary>Ciel du soir : la même image sur quatre panneaux dressés autour du stade, retournée un panneau sur deux.</summary>
+        static void BuildNightSky(Transform parent)
+        {
+            Texture2D image = Textures.Load("ciel", true);
+            if (image == null)
+            {
+                BuildSky(parent, false);
+                return;
+            }
+
+            image.wrapModeU = TextureWrapMode.Mirror;
+            image.wrapModeV = TextureWrapMode.Clamp;
+            Material material = Palette.NewVoile(Color.white);
+            material.name = "Ciel du soir";
+            material.mainTexture = image;
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Background;
+
+            // L'orange de l'horizon reste bas, derrière les arbres : le panneau descend sous le sol.
+            const float bottom = -88f;
+            const float height = 170f;
+            float d = NightSkyDistance;
+            var corners = new[] { new Vector3(-d, 0f, d), new Vector3(d, 0f, d), new Vector3(d, 0f, -d), new Vector3(-d, 0f, -d) };
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 from = corners[i] + Vector3.up * bottom;
+                Vector3 to = corners[(i + 1) % 4] + Vector3.up * bottom;
+                var mesh = new Mesh { name = "Panneau du ciel" };
+                mesh.vertices = new[] { from, to, to + Vector3.up * height, from + Vector3.up * height };
+                mesh.uv = new[] { new Vector2(i, 0f), new Vector2(i + 1, 0f), new Vector2(i + 1, 1f), new Vector2(i, 1f) };
+                mesh.triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+                mesh.RecalculateBounds();
+                var holder = new GameObject("Ciel");
+                holder.transform.SetParent(parent, false);
+                holder.AddComponent<MeshFilter>().sharedMesh = mesh;
+                Palette.AsVeil(holder.AddComponent<MeshRenderer>(), material);
+            }
+        }
+
+        /// <summary>Quatre mâts derrière les coins des tribunes, chacun avec sa rampe de douze lampes tournée vers le court.</summary>
+        static void BuildFloodlights(Transform parent, SpriteMesh lamps)
+        {
+            var white = new Color(1f, 0.95f, 0.82f, 1f);
+            foreach (float x in new[] { -1f, 1f })
+            {
+                foreach (float z in new[] { -1f, 1f })
+                {
+                    var foot = new Vector3(x * 20.5f, 0f, z * 39f);
+                    const float mastHeight = 15f;
+                    CourtBuilder.Box(parent, "Mât", foot + Vector3.up * (mastHeight * 0.5f), new Vector3(0.22f, mastHeight, 0.22f), Palette.Hex(0x70777F));
+                    Quaternion facing = Quaternion.LookRotation(new Vector3(-foot.x, -9f, -foot.z));
+                    Vector3 head = foot + Vector3.up * (mastHeight + 0.6f);
+                    CourtBuilder.Primitive(PrimitiveType.Cube, parent, "Rampe", head, facing, new Vector3(3.4f, 2.6f, 0.2f), Palette.Mat(Palette.Hex(0x15181C)));
+                    for (int row = 0; row < 3; row++)
+                    {
+                        for (int column = 0; column < 4; column++)
+                        {
+                            Vector3 local = new Vector3(-1.26f + column * 0.84f, -0.84f + row * 0.84f, 0.2f);
+                            lamps.AddDisc(head + facing * local, 1.5f, white);
+                        }
+                    }
+
+                    // Le grand halo autour de la rampe.
+                    lamps.AddDisc(head + facing * new Vector3(0f, 0f, 0.3f), 20f, white * 0.2f);
+                }
+            }
+        }
+
+        /// <summary>Ancien dessin des projecteurs, gardé pour le décor simple.</summary>
+        static void BuildSimpleFloodlights(Transform parent)
         {
             Material lamp = Palette.NewLumineux(Palette.Hex(0xFFF3D0), Palette.Hex(0xFFF3D0) * 1.8f);
             Material halo = Palette.NewVoile(new Color(1f, 0.93f, 0.75f, 0.16f));
@@ -158,10 +680,10 @@ namespace TennisPhone
         /// </summary>
         static void BuildBoards(Transform parent, bool day)
         {
-            Color board = Palette.Encre;
+            Color board = Palette.Evening ? Palette.Hex(0x1B4D3B) : Palette.Encre;
             Color text = Palette.Creme;
             var size = new Vector2(5.2f, 0.8f);
-            float x = day ? 7.75f : 8.05f;
+            float x = Palette.Evening ? 7.9f : (day ? 7.75f : 8.05f);
             foreach (float side in new[] { -1f, 1f })
             {
                 // Face avant tournée vers le court.
@@ -178,8 +700,12 @@ namespace TennisPhone
                 Quaternion rotation = Quaternion.LookRotation(Vector3.forward * end);
                 foreach (float corner in new[] { -1f, 1f })
                 {
-                    SignBuilder.Board(parent, "Bandeau du fond", new Vector3(corner * 10.2f, 1.25f, end * (BackHedgeZ - 0.74f)),
-                        rotation, new Vector2(6f, 1f), SignBuilder.DeloitteDigital, board, text);
+                    // Le soir, les tribunes de côté cachent les coins : les bandeaux se rapprochent, sans
+                    // venir derrière le milieu du court, où la balle doit se détacher sur un fond uni.
+                    float boardX = Palette.Evening ? 5.6f : 10.2f;
+                    float boardZ = Palette.Evening ? BackHedgeZ - 0.24f : BackHedgeZ - 0.74f;
+                    SignBuilder.Board(parent, "Bandeau du fond", new Vector3(corner * boardX, 1.25f, end * boardZ),
+                        rotation, new Vector2(Palette.Evening ? 4.6f : 6f, Palette.Evening ? 0.8f : 1f), SignBuilder.DeloitteDigital, board, text);
                 }
             }
         }
@@ -787,6 +1313,11 @@ namespace TennisPhone
             for (int i = 0; i < decor.LanternMaterials.Length; i++)
             {
                 decor.LanternMaterials[i].SetColor("_EmissionColor", decor.LanternColors[i] * glow);
+            }
+
+            if (decor.BulbMaterial != null)
+            {
+                decor.BulbMaterial.SetFloat("_Intensity", DecorBuilder.BulbIntensity * glow / Mathf.Max(0.01f, decor.LanternGlow));
             }
         }
     }

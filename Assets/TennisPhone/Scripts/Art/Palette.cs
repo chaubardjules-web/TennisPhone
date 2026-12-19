@@ -47,10 +47,10 @@ namespace TennisPhone
         public static readonly Color CrepusculeHorizon = Hex(0xD98A62);
         public static readonly Color CrepusculeMilieu = Hex(0x3A4686);
         public static readonly Color CrepusculeHaut = Hex(0x131D4A);
-        public static readonly Color CrepusculeBrume = Hex(0x232B5C);
-        public static readonly Color Projecteur = Hex(0xFFE7BC);
-        public static readonly Color CrepusculeAmbianceCiel = Hex(0x333E74);
-        public static readonly Color CrepusculeAmbianceHorizon = Hex(0x4A4460);
+        public static readonly Color CrepusculeBrume = Hex(0x1A2244);
+        public static readonly Color Projecteur = Hex(0xFFDFA8);
+        public static readonly Color CrepusculeAmbianceCiel = Hex(0x2C3766);
+        public static readonly Color CrepusculeAmbianceHorizon = Hex(0x3E3C52);
         public static readonly Color CrepusculeAmbianceSol = Hex(0x2C372E);
         public static readonly Color Creme = Hex(0xFFF4DC);
         public static readonly Color Encre = Hex(0x17262B);
@@ -128,10 +128,10 @@ namespace TennisPhone
         public static readonly Color Rouge = Hex(0xB8322A);
 
         /// <summary>Bandes paires du court, selon la surface choisie.</summary>
-        public static Color Court => Surface == Surface.Gazon ? (Evening ? Hex(0x62A53A) : Gazon) : Sarcelle;
+        public static Color Court => Surface == Surface.Gazon ? (Evening ? Hex(0x74892F) : Gazon) : Sarcelle;
 
         /// <summary>Bandes impaires du court, selon la surface choisie.</summary>
-        public static Color CourtStripe => Surface == Surface.Gazon ? (Evening ? Hex(0x4A8B2C) : GazonTondu) : SarcelleProfonde;
+        public static Color CourtStripe => Surface == Surface.Gazon ? (Evening ? Hex(0x4F6820) : GazonTondu) : SarcelleProfonde;
 
         /// <summary>Couleur de la traînée et de l'anneau d'impact selon l'effet (de -1, slice, à +1, lift).</summary>
         public static Color TrailFor(float spin)
@@ -170,6 +170,7 @@ namespace TennisPhone
             GlossCache.Clear();
             LuminousCache.Clear();
             VeilCache.Clear();
+            ground = null;
         }
 
         /// <summary>Recette « Mat » : matériau éclairé, sans reflet. Partagé par couleur.</summary>
@@ -258,6 +259,80 @@ namespace TennisPhone
         {
             var material = new Material(Shader.Find(VeilShader)) { name = "Voile " + ColorUtility.ToHtmlStringRGBA(color) };
             material.color = color;
+            return material;
+        }
+
+        static Material ground;
+
+        /// <summary>Gazon du soir : bandes de tonte et grain d'herbe, d'un bout à l'autre du stade.</summary>
+        public static Material Ground
+        {
+            get
+            {
+                if (ground == null)
+                {
+                    Shader shader = Shader.Find("TennisPhone/Ground");
+                    if (shader == null)
+                    {
+                        return Mat(Court);
+                    }
+
+                    ground = new Material(shader) { name = "Gazon" };
+                    ground.SetColor("_ColorA", Court);
+                    ground.SetColor("_ColorB", CourtStripe);
+                    ground.SetTexture("_Grain", Textures.Grain);
+                }
+
+                return ground;
+            }
+        }
+
+        /// <summary>Matière mate dont le dessin (planches, toile) est posé dans le repère du monde.</summary>
+        public static Material NewWorldTex(Color color, Texture texture, float perMeter)
+        {
+            Shader shader = Shader.Find("TennisPhone/WorldTex");
+            if (shader == null)
+            {
+                return NewMat(color);
+            }
+
+            var material = new Material(shader) { name = "Dessin " + ColorUtility.ToHtmlStringRGB(color) };
+            material.SetColor("_Color", color);
+            material.SetTexture("_MainTex", texture);
+            material.SetFloat("_Scale", perMeter);
+            return material;
+        }
+
+        /// <summary>Silhouettes découpées : public, rambardes, arbres. Renvoie null si le shader manque.</summary>
+        /// <param name="turn">Part de la rotation vers la caméra (0 : fixe dans le monde).</param>
+        public static Material NewSprite(Texture texture, Color tint, float cutoff, float turn)
+        {
+            Shader shader = Shader.Find("TennisPhone/Sprite");
+            if (shader == null || texture == null)
+            {
+                return null;
+            }
+
+            var material = new Material(shader) { name = "Silhouettes " + texture.name };
+            material.SetTexture("_MainTex", texture);
+            material.SetColor("_Tint", tint);
+            material.SetFloat("_Cutoff", cutoff);
+            material.SetFloat("_Turn", turn);
+            return material;
+        }
+
+        /// <summary>Halos de lumière, ajoutés à l'image.</summary>
+        public static Material NewGlow(float intensity)
+        {
+            Shader shader = Shader.Find("TennisPhone/Glow");
+            if (shader == null)
+            {
+                return null;
+            }
+
+            var material = new Material(shader) { name = "Halos" };
+            material.SetTexture("_MainTex", Textures.Glow);
+            material.SetFloat("_Intensity", intensity);
             return material;
         }
 

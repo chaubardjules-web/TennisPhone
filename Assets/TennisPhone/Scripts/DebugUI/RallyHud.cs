@@ -332,7 +332,8 @@ namespace TennisPhone
 
             HudSkin.Alpha = Mathf.Clamp01((SpeedDuration - age) * 4f);
             GUIStyle style = HudSkin.Text(HudFont.ExtraBold, 26, TextAnchor.MiddleCenter);
-            var pill = new Rect(area.center.x - 80f, area.yMax - 64f, 160f, 40f);
+            // Dans le coin : le joueur, vu de dos, occupe le bas du milieu de l'image.
+            var pill = new Rect(area.xMax - 196f, area.yMax - 64f, 160f, 40f);
             bool perfect = speedPerfect[team];
             HudSkin.Pill(pill, speedText[team], style, perfect ? Palette.Moutarde : HudSkin.Slate,
                 perfect ? Palette.Encre : Palette.Creme);
@@ -499,10 +500,19 @@ namespace TennisPhone
                 }
             }
 
-            GUIStyle caption = HudSkin.Text(HudFont.ExtraBold, 17, TextAnchor.MiddleLeft);
-            HudSkin.Label(new Rect(x + 3f * (tile + 12f) + 4f, y + 8f, 120f, 26f), rally.PlayerCount > 1 ? "JOUEURS" : "JOUEUR", caption,
-                Palette.Creme);
-            var level = new Rect(x + 3f * (tile + 12f) + 2f, y + 38f, 150f, 34f);
+            // Deux réglages du match : sa longueur (jeux à gagner) et le niveau de l'ordinateur.
+            GUIStyle caption = HudSkin.Text(HudFont.ExtraBold, 13, TextAnchor.MiddleLeft);
+            HudSkin.Label(new Rect(x + 4f, y - 24f, 200f, 20f), rally.PlayerCount > 1 ? "JOUEURS" : "JOUEUR", caption, Palette.Creme);
+            var length = new Rect(x + 3f * (tile + 12f) + 2f, y + 1f, 150f, 34f);
+            int games = rally.GamesToWin;
+            HudSkin.Pill(length, games + (games > 1 ? " JEUX GAGNANTS" : " JEU GAGNANT"),
+                HudSkin.Text(HudFont.ExtraBold, 13, TextAnchor.MiddleCenter), Palette.Creme, Palette.Encre);
+            if (Clicked(length))
+            {
+                rally.CycleGames();
+            }
+
+            var level = new Rect(x + 3f * (tile + 12f) + 2f, y + 41f, 150f, 34f);
             HudSkin.Pill(level, "ORDI · " + LevelName(rally.Difficulty).ToUpperInvariant(),
                 HudSkin.Text(HudFont.ExtraBold, 15, TextAnchor.MiddleCenter), HudSkin.Slate, Palette.GrisClair);
             if (Clicked(level))

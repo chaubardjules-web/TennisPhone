@@ -178,7 +178,8 @@ namespace TennisPhone
                 .Append('|').Append(occupied.ToString(CultureInfo.InvariantCulture))
                 .Append('|').Append(outcome.ToString(CultureInfo.InvariantCulture))
                 .Append('|').Append(rally.InputOf(slot).Handedness == Handedness.Left ? 'L' : 'R')
-                .Append('|').Append(rally.SkinOfSlot(slot).ToString(CultureInfo.InvariantCulture));
+                .Append('|').Append(rally.SkinOfSlot(slot).ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(rally.GamesToWin.ToString(CultureInfo.InvariantCulture));
             return builder.ToString();
         }
 

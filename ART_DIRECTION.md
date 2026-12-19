@@ -793,9 +793,13 @@ La portée des ombres (70 m, 2 cascades) est réglée au lancement par `Atmosphe
 
 ## 9 ter. Direction validée le 2026-12-19 (proposition B)
 
-Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` et `B_stylise_stade.png`) : personnage stylisé de film d'animation, stade en bois de nuit sous les projecteurs.
+Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` et `B_stylise_stade.png`) : personnage stylisé de film d'animation, stade en bois de nuit sous les projecteurs. Elles font référence : chaque capture du jeu leur est comparée côte à côte avant d'être montrée.
 
-- **Stade** : ambiance `Soir` par défaut. Ciel bleu nuit avec un reste d'orange à l'horizon, lumière chaude des projecteurs, ambiance bleutée dans les ombres, guirlandes d'ampoules blanc chaud, tribunes pleines, gazon vert vif rayé, abords en gazon, filet en maille fine. Couleurs : `Palette.Crepuscule*`, `Palette.Projecteur`.
-- **Personnage** : modèle 3D tiré de la planche (`Design/modele/fabrique.py`), polo à la couleur de l'équipe.
-- **Sons** : enregistrements réalistes (ElevenLabs) pour les frappes, le rebond, le filet et le public ; plus de sons de synthèse pour ces événements.
-- Reste par rapport à l'image validée : rambardes en bois et murs vert sombre au pied des tribunes, arbres plus naturels, ombres portées longues des projecteurs.
+- **Cadrage** : la caméra est basse, derrière le joueur, qui occupe le premier plan ; le ciel, les arbres et les projecteurs sont dans l'image.
+- **Stade** : tribunes en bois pleines de monde sur les quatre côtés, mur de toile verte et rambarde en bois au pied, guirlandes d'ampoules blanc chaud en haut, tentes blanches, rideau d'arbres sombres, ciel bleu nuit avec un reste d'orange à l'horizon, quatre mâts de projecteurs. Au bord du court : chaise d'arbitre haute en bois avec son arbitre, bancs des joueurs, juges de ligne.
+- **Gazon** : vert olive, rayé dans le sens du court (bandes de 1,37 m), grain d'herbe ; les bandes continuent jusqu'au pied des murs.
+- **Public** : des personnages de film d'animation, vus de face, serrés, aux couleurs adoucies et réchauffées par la lumière des projecteurs ; ils lèvent les bras sur les gros points.
+- **Lumière** : chaude sur le court, bleutée dans les ombres ; éclat autour des lampes et des ampoules ; coins de l'image assombris.
+- **Personnages** : cinq variantes du même joueur ; le polo prend la couleur de l'équipe.
+- **Sons** : des enregistrements réalistes pour tout (frappes, rebond, filet, public, jingles, voix de l'arbitre). Plus de sons de synthèse.
+- Reste par rapport à l'image validée : la tribune n'a pas de structure apparente (poteaux, garde-corps d'escalier), les arbres sont un rideau continu et non de grands arbres isolés, l'ombre des joueurs n'a qu'une direction.

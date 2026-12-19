@@ -136,12 +136,41 @@ namespace TennisPhone
             Mesh.triangles = triangles;
             Mesh.RecalculateBounds();
 
-            var texture = new Texture2D(2, 2, TextureFormat.RGB24, true) { name = "Couleurs " + name };
+            this.name = name;
+            this.shader = shader;
+            Material = NewMaterial(name, image);
+            looks[string.Empty] = Material;
+        }
+
+        readonly string name;
+        readonly Shader shader;
+        readonly Dictionary<string, Material> looks = new Dictionary<string, Material>();
+
+        Material NewMaterial(string label, byte[] image)
+        {
+            var texture = new Texture2D(2, 2, TextureFormat.RGB24, true) { name = "Couleurs " + label };
             texture.LoadImage(image);
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Trilinear;
             texture.anisoLevel = 4;
-            Material = new Material(shader) { name = "Personnage " + name, mainTexture = texture };
+            return new Material(shader) { name = "Personnage " + label, mainTexture = texture };
+        }
+
+        /// <summary>
+        /// Matière d'une variante de couleurs (image « nom_couleurs_variante » de Resources/Models).
+        /// Si la variante manque, la matière de base.
+        /// </summary>
+        public Material MaterialFor(string look)
+        {
+            look = look ?? string.Empty;
+            if (!looks.TryGetValue(look, out Material material))
+            {
+                var colours = Resources.Load<TextAsset>("Models/" + name + "_couleurs_" + look);
+                material = colours != null ? NewMaterial(name + " " + look, colours.bytes) : Material;
+                looks[look] = material;
+            }
+
+            return material;
         }
 
         static float[] Floats(byte[] bytes, ref int offset, int count)

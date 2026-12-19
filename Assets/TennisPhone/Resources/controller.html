@@ -305,7 +305,7 @@
         phase: f[5], serving: f[6] === '1', ready: f[7] === '1', paused: f[8] === '1', level: f[9],
         games: [f[10], f[11]], points: [f[12], f[13]], server: f[14], faults: parseInt(f[15], 10) || 0,
         names: [f[16] || '', f[17] || ''], occupied: parseInt(f[18], 10) || 0, outcome: f[19] || '0', hand: f[20] || 'R',
-        skin: parseInt(f[21], 10) || 0
+        skin: parseInt(f[21], 10) || 0, length: parseInt(f[22], 10) || 3
       };
       if (skin < 0 || performance.now() > skinLocalUntil) { skin = game.skin; }
       slot = game.slot;
@@ -474,7 +474,8 @@
     if (k.style === 4) { o += '<path d="M138 44 Q178 50 172 120 Q168 150 152 160 Q160 110 140 80 Z" fill="' + k.hair + '"/>'; }
     if (k.style === 5) { o += '<circle cx="100" cy="26" r="20" fill="' + k.hair + '"/>'; }
     // Épaules, cou, tête.
-    o += '<path d="M14 230 Q16 172 70 162 L130 162 Q184 172 186 230 Z" fill="' + k.top + '"/>';
+    // Dans le jeu, le polo prend la couleur de l'équipe.
+    o += '<path d="M14 230 Q16 172 70 162 L130 162 Q184 172 186 230 Z" fill="' + ring + '"/>';
     o += '<path d="M82 128 L118 128 L120 166 Q100 180 80 166 Z" fill="' + k.tone + '"/><path d="M82 140 Q100 156 118 140 L118 150 Q100 164 82 150 Z" fill="' + dark + '"/>';
     o += '<ellipse cx="56" cy="96" rx="7" ry="11" fill="' + k.tone + '"/><ellipse cx="144" cy="96" rx="7" ry="11" fill="' + k.tone + '"/>';
     o += '<path d="M56 84 Q56 36 100 36 Q144 36 144 84 Q144 122 124 140 Q100 152 76 140 Q56 122 56 84 Z" fill="' + k.tone + '"/>';
@@ -604,6 +605,7 @@
 
     var hand = ['hand', game.hand === 'L' ? 'Gaucher' : 'Droitier'];
     var level = ['level', 'Ordi : ' + levelName(game.level)];
+    var length = ['games', game.length + (game.length > 1 ? ' jeux gagnants' : ' jeu gagnant')];
 
     if (menu) {
       // Accueil du jeu : son personnage, le nombre de joueurs, « Jouer ».
@@ -621,7 +623,7 @@
         for (var d = 0; d < skins.length; d++) { dots += d === shown ? '<i class="on"></i>' : '<i></i>'; }
         dotsEl.innerHTML = dots;
       }
-      setTools([level, hand]);
+      setTools([length, level, hand]);
       setAction('start', 'JOUER', '', 'live');
       return;
     }

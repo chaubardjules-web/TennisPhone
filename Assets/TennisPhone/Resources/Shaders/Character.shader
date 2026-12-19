@@ -50,6 +50,8 @@ Shader "TennisPhone/Character"
             half lightest = max(c.r, max(c.g, c.b));
             half darkest = min(c.r, min(c.g, c.b));
             half white = saturate((darkest - 0.55) / 0.2) * saturate(1.0 - (lightest - darkest) / 0.16);
+            // Les chaussures, en bas de l'image des couleurs, restent blanches.
+            white *= smoothstep(0.082, 0.094, IN.uv_MainTex.y);
             c.rgb = lerp(c.rgb, c.rgb * _Team.rgb, white);
             o.Albedo = c.rgb;
             half rim = 1.0 - saturate(dot(normalize(IN.viewDir), o.Normal));

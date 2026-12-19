@@ -78,8 +78,14 @@ namespace TennisPhone
             float singlesHalf = court.ServiceHalfWidth > 0f ? Mathf.Min(court.ServiceHalfWidth, halfWidth) : halfWidth;
             bool alleys = halfWidth - singlesHalf > 0.2f;
 
-            Box(root, "Abords", new Vector3(0f, -0.05f, 0f),
+            Transform surround = Box(root, "Abords", new Vector3(0f, -0.05f, 0f),
                 new Vector3(halfWidth * 2f + 12f, 0.1f, halfLength * 2f + 24f), Palette.Abords);
+            if (Palette.Evening)
+            {
+                // Le soir, une seule matière de gazon pour le court et ses abords : les bandes
+                // de tonte courent dans le sens du court, d'un mur à l'autre.
+                surround.GetComponent<Renderer>().sharedMaterial = Palette.Ground;
+            }
 
             // Surface de jeu, en bandes alternées pour donner du relief à la profondeur.
             const int stripes = 12;
@@ -87,8 +93,12 @@ namespace TennisPhone
             for (int i = 0; i < stripes; i++)
             {
                 float z = -halfLength + stripeLength * (i + 0.5f);
-                Box(root, "Bande " + (i + 1), new Vector3(0f, 0.001f, z),
+                Transform stripe = Box(root, "Bande " + (i + 1), new Vector3(0f, 0.001f, z),
                     new Vector3(halfWidth * 2f, 0.002f, stripeLength), i % 2 == 0 ? Palette.Court : Palette.CourtStripe);
+                if (Palette.Evening)
+                {
+                    stripe.GetComponent<Renderer>().sharedMaterial = Palette.Ground;
+                }
             }
 
             // Lignes : fond, côtés, service, centre.
@@ -144,7 +154,13 @@ namespace TennisPhone
                 // Maille fine : un seul rectangle par panneau, couvert d'un dessin de mailles répété.
                 Transform mesh = NetMesh(panel, panelWidth, height - 0.08f);
                 mesh.localPosition = new Vector3(0f, 0f, 0f);
-                Box(panel, "Bande", new Vector3(0f, height - 0.045f, 0f), new Vector3(panelWidth + 0.002f, 0.09f, 0.022f), Palette.Hex(0xFFFFFF));
+                // La bande suit la pente du filet d'un bord du panneau à l'autre : pas de marche entre deux panneaux.
+                float leftHeight = court.NetHeightAt(x - panelWidth * 0.5f);
+                float rightHeight = court.NetHeightAt(x + panelWidth * 0.5f);
+                Transform band = Primitive(PrimitiveType.Cube, panel, "Bande", new Vector3(0f, (leftHeight + rightHeight) * 0.5f - 0.045f, 0f),
+                    Quaternion.Euler(0f, 0f, Mathf.Atan2(rightHeight - leftHeight, panelWidth) * Mathf.Rad2Deg),
+                    new Vector3(panelWidth + 0.01f, 0.09f, 0.022f), Palette.Hex(0xFFFFFF));
+                band.GetComponent<Renderer>().sharedMaterial = Palette.Lumineux(Palette.Hex(0xFFFFFF), Palette.Hex(0xFFFFFF) * 0.35f);
             }
 
             Box(net, "Sangle centrale", new Vector3(0f, court.NetHeightCenter * 0.5f, 0f),

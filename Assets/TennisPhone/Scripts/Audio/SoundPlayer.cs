@@ -42,6 +42,7 @@ namespace TennisPhone
         AudioClip whiff;
         AudioClip toss;
         AudioClip fault;
+        AudioClip umpireGame;
         AudioClip pointWon;
         AudioClip pointLost;
         AudioClip gameWon;
@@ -96,6 +97,16 @@ namespace TennisPhone
             whiff = Recorded("dans_le_vide", whiff, true);
             crowdSmall = Recorded("public_petit", crowdSmall, false);
             crowdBig = Recorded("public_grand", crowdBig, false);
+            toss = Recorded("lancer", toss, true);
+            pointWon = Recorded("point_gagne", pointWon, true);
+            pointLost = Recorded("point_perdu", pointLost, true);
+            gameWon = Recorded("jeu_gagne", gameWon, true);
+            gameLost = Recorded("jeu_perdu", gameLost, true);
+            setWon = Recorded("set_gagne", setWon, true);
+
+            // La voix de l'arbitre : « Faute ! » remplace le signal de faute, « Jeu ! » annonce la fin d'un jeu.
+            fault = Recorded("arbitre_faute", fault, true);
+            umpireGame = Recorded("arbitre_jeu", null, true);
         }
 
         /// <summary>Nombre de sons enregistrés trouvés au lancement (contrôle).</summary>
@@ -303,6 +314,11 @@ namespace TennisPhone
             crowdSource.volume = Mathf.Clamp01((big ? 0.75f : 0.4f) * volume);
             crowdSource.pitch = Random.Range(0.96f, 1.04f);
             crowdSource.Play();
+
+            if (umpireGame != null && point.Result != ScoreEvent.Point)
+            {
+                Schedule(umpireGame, 0.85f, 0.4f);
+            }
 
             if (point.Result == ScoreEvent.Set)
             {
