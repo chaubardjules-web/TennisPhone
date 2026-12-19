@@ -151,6 +151,7 @@ namespace TennisPhone
         static void ResetCaches()
         {
             MatCache.Clear();
+            GlossCache.Clear();
             LuminousCache.Clear();
             VeilCache.Clear();
         }
@@ -163,6 +164,24 @@ namespace TennisPhone
             {
                 material = NewMat(color);
                 MatCache[key] = material;
+            }
+
+            return material;
+        }
+
+        static readonly Dictionary<ulong, Material> GlossCache = new Dictionary<ulong, Material>();
+
+        /// <summary>Matériau éclairé avec un reflet doux (peau, cheveux, yeux, chaussures). Partagé.</summary>
+        /// <param name="smoothness">0 : mat ; 1 : miroir.</param>
+        public static Material Gloss(Color color, float smoothness)
+        {
+            ulong key = ((ulong)Key(color) << 8) | (byte)Mathf.RoundToInt(Mathf.Clamp01(smoothness) * 255f);
+            if (!GlossCache.TryGetValue(key, out Material material) || material == null)
+            {
+                material = NewMat(color);
+                material.name = "Brillant " + ColorUtility.ToHtmlStringRGB(color);
+                material.SetFloat("_Glossiness", smoothness);
+                GlossCache[key] = material;
             }
 
             return material;

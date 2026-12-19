@@ -31,7 +31,7 @@
   #setup h1 { font-size: 36px; margin: 0; letter-spacing: 1px; font-weight: 800; }
   .brand { font-weight: 800; font-size: 17px; margin: 2px 0 18px; }
   .brand i { color: #86bc25; font-style: normal; }
-  #status { min-height: 3em; margin: 0 0 16px; color: var(--muted); max-width: 420px; }
+  #status { min-height: 1.4em; margin: 0 0 12px; color: var(--muted); max-width: 420px; }
   #status.error { color: var(--bad); }
   #name {
     width: 100%; max-width: 420px; border-radius: 16px; padding: 16px; margin-bottom: 12px; text-align: center;
@@ -55,29 +55,38 @@
   #seat.team0 { background: var(--team0); }
   #seat.team1 { background: var(--team1); }
   #link { flex: 1; font-size: 12.5px; color: var(--muted); text-align: right; }
+  #link::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 7px; background: var(--good); }
   #link.error { color: var(--bad); }
+  #link.error::after { background: var(--bad); }
+
+  /* Choix du personnage : un portrait, deux flèches. */
+  #skin { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  #skin button { width: 58px; height: 96px; border-radius: 18px; background: var(--panel); font-size: 40px; font-weight: 800; line-height: 1; flex: none; }
+  #skin button:active { background: var(--panel-2); }
+  #portrait { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #avatar { height: calc(100% - 44px); max-height: 250px; aspect-ratio: 10 / 11; }
+  #avatar svg { width: 100%; height: 100%; display: block; }
+  #skinName { font-size: 26px; font-weight: 800; margin-top: 4px; }
+  #dots { display: flex; justify-content: center; gap: 6px; }
+  #dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--panel-2); }
+  #dots i.on { background: var(--accent); }
 
   #score { background: var(--panel); border-radius: 14px; padding: 8px 12px; }
   .row { display: flex; align-items: center; gap: 8px; height: 34px; font-weight: 700; font-size: 18px; }
   .row .side { width: 12px; height: 12px; border-radius: 50%; flex: none; }
   .row .dot { width: 10px; height: 10px; border-radius: 50%; background: transparent; flex: none; }
   .row.serving .dot { background: #d9f233; }
+  .row.mine .name { color: var(--accent); }
   .row .name { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row .games { width: 34px; text-align: center; font-size: 22px; background: var(--panel-2); border-radius: 8px; }
   .row .points { width: 58px; text-align: center; font-size: 22px; background: var(--text); color: var(--ink); border-radius: 8px; }
 
   /* Choix du nombre de joueurs, à l'accueil du jeu. */
   #modes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  #modes button { border-radius: 16px; padding: 10px 4px; background: var(--panel); font-weight: 800; }
-  #modes button b { display: block; font-size: 38px; line-height: 1.05; }
-  #modes button small { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+  #modes button { border-radius: 16px; padding: 6px 4px; background: var(--panel); font-weight: 800; }
+  #modes button b { display: block; font-size: 36px; line-height: 1.1; }
   #modes button.on { background: var(--text); color: var(--ink); }
   #modes button.on b { color: var(--team0); }
-  #modes button.on small { color: var(--panel-2); }
-  #seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  #seats div { border-radius: 10px; padding: 6px 2px; text-align: center; font-size: 13px; font-weight: 700; background: var(--panel); color: var(--muted); }
-  #seats div.ready { color: var(--good); }
-  #seats div.off { opacity: 0.4; }
 
   /* Petits boutons : appui maintenu, pour ne rien déclencher par accident pendant un swing. */
   #tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -98,6 +107,8 @@
   #detail { margin-top: 8px; color: var(--muted); font-size: 16px; }
 
   /* Grand bouton du bas : son rôle dépend du moment du match. */
+  #play.lobby #message { display: none; }
+  #play.lobby #action { height: 16vh; min-height: 92px; }
   #action {
     position: relative; overflow: hidden; height: 30vh; min-height: 130px; border-radius: 22px;
     font-size: 30px; font-weight: 800; letter-spacing: 0.5px;
@@ -118,26 +129,32 @@
 <section id="setup">
   <h1>DIGITAL OPEN</h1>
   <div class="brand">Deloitte<i>.</i> Digital</div>
-  <p id="status">Ton téléphone devient la raquette. Tiens-le bien en main.</p>
+  <p id="status"></p>
   <input id="name" type="text" maxlength="10" placeholder="Ton prénom" autocomplete="off" autocapitalize="words" spellcheck="false">
-  <button id="start" type="button">Prendre une raquette</button>
-  <button id="simulate" type="button" class="secondary" hidden>Utiliser des capteurs simulés</button>
+  <button id="start" type="button">JOUER</button>
+  <button id="simulate" type="button" class="secondary" hidden>Capteurs simulés</button>
 </section>
 
 <section id="play" hidden>
-  <div id="badge"><span id="seat">…</span><span id="link">Connexion au jeu…</span></div>
+  <div id="badge"><span id="seat">…</span><span id="link"></span></div>
 
   <div id="score">
     <div class="row" id="row0"><span class="side" style="background:var(--team0)"></span><span class="dot"></span><span class="name" id="name0"></span><span class="games" id="games0">0</span><span class="points" id="points0">0</span></div>
     <div class="row" id="row1"><span class="side" style="background:var(--team1)"></span><span class="dot"></span><span class="name" id="name1"></span><span class="games" id="games1">0</span><span class="points" id="points1">0</span></div>
   </div>
 
-  <div id="modes" hidden>
-    <button type="button" data-mode="1"><b>1</b>joueur<small>contre l'ordi</small></button>
-    <button type="button" data-mode="2"><b>2</b>joueurs<small>duel</small></button>
-    <button type="button" data-mode="4"><b>4</b>joueurs<small>double</small></button>
+  <div id="skin" hidden>
+    <button type="button" id="prevSkin" aria-label="Personnage précédent">‹</button>
+    <div id="portrait"><div id="avatar"></div><div id="skinName"></div></div>
+    <button type="button" id="nextSkin" aria-label="Personnage suivant">›</button>
   </div>
-  <div id="seats" hidden><div>J1</div><div>J2</div><div>J3</div><div>J4</div></div>
+  <div id="dots" hidden></div>
+
+  <div id="modes" hidden>
+    <button type="button" data-mode="1"><b>1</b></button>
+    <button type="button" data-mode="2"><b>2</b></button>
+    <button type="button" data-mode="4"><b>4</b></button>
+  </div>
 
   <div id="tools">
     <button class="hold" type="button" id="tool1"><span class="fill"></span><span id="tool1Label">Recentrer</span></button>
@@ -147,7 +164,7 @@
   </div>
 
   <div id="message">
-    <div id="title">Raquette active</div>
+    <div id="title"></div>
     <div id="detail"></div>
   </div>
 
@@ -169,7 +186,10 @@
   var linkEl = $('link'), titleEl = $('title'), detailEl = $('detail'), seatEl = $('seat');
   var actionEl = $('action'), actionLabel = $('actionLabel');
   var flashEl = $('flash'), hapticLabel = $('hapticLabel');
-  var modesEl = $('modes'), seatsEl = $('seats');
+  var modesEl = $('modes'), skinEl = $('skin'), dotsEl = $('dots'), avatarEl = $('avatar'), skinNameEl = $('skinName');
+  var skins = [];             // bibliothèque de personnages envoyée par le jeu
+  var skin = -1;              // personnage choisi ; -1 : pas encore connu
+  var drawnSkin = '';
 
   var socket = null;
   var started = false;
@@ -196,6 +216,8 @@
   try {
     clientId = localStorage.getItem('raquette.id') || '';
     playerName = localStorage.getItem('raquette.nom') || '';
+    var savedSkin = parseInt(localStorage.getItem('raquette.perso'), 10);
+    if (!isNaN(savedSkin)) { skin = savedSkin; }
   } catch (error) {}
   if (!clientId) {
     for (var c = 0; c < 16; c++) { clientId += Math.floor(Math.random() * 16).toString(16); }
@@ -229,6 +251,7 @@
       send('j,' + clientId);
       send('h,' + navigator.userAgent.replace(/,/g, ' ').slice(0, 140));
       if (playerName) { send('b,name:' + playerName); }
+      if (skin >= 0) { send('b,skin:' + skin); }
       ping();
       render();
     };
@@ -261,6 +284,15 @@
       // Place donnée par le jeu.
       slot = parseInt(data.split(',')[1], 10);
       render();
+    } else if (data.indexOf('sk|') === 0) {
+      // Bibliothèque : nom:peau:cheveux:haut:bas:coiffure:coiffe:couleur de coiffe:barbe ; …
+      skins = data.slice(3).split(';').map(function (item) {
+        var k = item.split(':');
+        return { name: k[0], tone: '#' + k[1], hair: '#' + k[2], top: '#' + k[3], bottom: '#' + k[4], style: parseInt(k[5], 10) || 0,
+          gear: parseInt(k[6], 10) || 0, gearColor: '#' + k[7], beard: k[8] === '1' };
+      });
+      drawnSkin = '';
+      render();
     } else if (data.indexOf('st|') === 0) {
       // st|écran|joueurs|place|camp|phase|sert|peut lancer|pause|niveau|jeux 0|jeux 1|points 0|points 1|
       //    camp au service|fautes|nom camp 0|nom camp 1|places occupées|issue|main
@@ -272,8 +304,10 @@
         screen: f[1], players: parseInt(f[2], 10) || 1, slot: parseInt(f[3], 10), team: parseInt(f[4], 10),
         phase: f[5], serving: f[6] === '1', ready: f[7] === '1', paused: f[8] === '1', level: f[9],
         games: [f[10], f[11]], points: [f[12], f[13]], server: f[14], faults: parseInt(f[15], 10) || 0,
-        names: [f[16] || '', f[17] || ''], occupied: parseInt(f[18], 10) || 0, outcome: f[19] || '0', hand: f[20] || 'R'
+        names: [f[16] || '', f[17] || ''], occupied: parseInt(f[18], 10) || 0, outcome: f[19] || '0', hand: f[20] || 'R',
+        skin: parseInt(f[21], 10) || 0
       };
+      if (skin < 0 || performance.now() > skinLocalUntil) { skin = game.skin; }
       slot = game.slot;
       render();
     } else if (data.indexOf('o|') === 0) {
@@ -407,6 +441,75 @@
     bindHold($('tool' + (index + 1)), function () { return tools[index]; });
   });
 
+  // Choix du personnage : les flèches, ou un glissement du doigt sur le portrait.
+  var skinLocalUntil = 0;
+  function pickSkin(step) {
+    if (!skins.length) { return; }
+    skin = ((skin < 0 ? 0 : skin) + step + skins.length) % skins.length;
+    skinLocalUntil = performance.now() + 1500; // le temps que le jeu confirme
+    try { localStorage.setItem('raquette.perso', String(skin)); } catch (error) {}
+    send('b,skin:' + skin);
+    beep(600, 820, 0.04, 0.18);
+    render();
+  }
+  $('prevSkin').addEventListener('pointerdown', function (event) { event.preventDefault(); pickSkin(-1); });
+  $('nextSkin').addEventListener('pointerdown', function (event) { event.preventDefault(); pickSkin(1); });
+  var swipeFrom = null;
+  $('portrait').addEventListener('pointerdown', function (event) { swipeFrom = event.clientX; });
+  $('portrait').addEventListener('pointerup', function (event) {
+    if (swipeFrom !== null && Math.abs(event.clientX - swipeFrom) > 30) { pickSkin(event.clientX < swipeFrom ? 1 : -1); }
+    swipeFrom = null;
+  });
+
+  /** Portrait d'un personnage, dessiné d'après sa fiche : peau, cheveux, coiffe, barbe, haut. */
+  function portrait(k, team) {
+    var ring = team === 1 ? '#c4b0ff' : '#e0457b';
+    var dark = 'rgba(0,0,0,0.16)';
+    var o = '<svg viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg">';
+    o += '<circle cx="100" cy="112" r="98" fill="#31424b"/><circle cx="100" cy="112" r="98" fill="none" stroke="' + ring + '" stroke-width="6"/>';
+    o += '<clipPath id="rond"><circle cx="100" cy="112" r="95"/></clipPath><g clip-path="url(#rond)">';
+    // Cheveux derrière la tête.
+    if (k.style === 3) { o += '<path d="M48 92 Q44 30 100 30 Q156 30 152 92 L158 190 L42 190 Z" fill="' + k.hair + '"/>'; }
+    if (k.style === 6) { o += '<path d="M46 92 Q44 30 100 30 Q156 30 154 92 L156 140 Q100 152 44 140 Z" fill="' + k.hair + '"/>'; }
+    if (k.style === 4) { o += '<path d="M138 44 Q178 50 172 120 Q168 150 152 160 Q160 110 140 80 Z" fill="' + k.hair + '"/>'; }
+    if (k.style === 5) { o += '<circle cx="100" cy="26" r="20" fill="' + k.hair + '"/>'; }
+    // Épaules, cou, tête.
+    o += '<path d="M14 230 Q16 172 70 162 L130 162 Q184 172 186 230 Z" fill="' + k.top + '"/>';
+    o += '<path d="M82 128 L118 128 L120 166 Q100 180 80 166 Z" fill="' + k.tone + '"/><path d="M82 140 Q100 156 118 140 L118 150 Q100 164 82 150 Z" fill="' + dark + '"/>';
+    o += '<ellipse cx="56" cy="96" rx="7" ry="11" fill="' + k.tone + '"/><ellipse cx="144" cy="96" rx="7" ry="11" fill="' + k.tone + '"/>';
+    o += '<path d="M56 84 Q56 36 100 36 Q144 36 144 84 Q144 122 124 140 Q100 152 76 140 Q56 122 56 84 Z" fill="' + k.tone + '"/>';
+    if (k.beard) {
+      o += '<path d="M58 96 Q60 124 76 140 Q100 152 124 140 Q140 124 142 96 Q132 116 118 114 Q100 108 82 114 Q68 116 58 96 Z" fill="' + k.hair + '"/>';
+    }
+    // Cheveux sur le crâne.
+    if (k.style === 2) {
+      for (var c = 0; c < 9; c++) {
+        var t = Math.PI * (0.06 + 0.88 * c / 8);
+        o += '<circle cx="' + (100 - 46 * Math.cos(t)).toFixed(1) + '" cy="' + (72 - 36 * Math.sin(t)).toFixed(1) + '" r="17" fill="' + k.hair + '"/>';
+      }
+    } else if (k.style === 1) {
+      o += '<path d="M56 78 Q56 34 100 34 Q144 34 144 78 Q132 54 100 54 Q68 54 56 78 Z" fill="' + k.hair + '" opacity="0.8"/>';
+    } else if (k.style !== 7) {
+      o += '<path d="M54 86 Q50 30 100 30 Q150 30 146 86 Q140 60 112 58 Q84 70 62 62 Q56 70 54 86 Z" fill="' + k.hair + '"/>';
+    }
+    // Coiffe.
+    if (k.gear === 3 || k.gear === 4) {
+      var h = k.gear === 4 ? 20 : 13;
+      o += '<path d="M54 ' + (74 - h) + ' Q100 ' + (58 - h) + ' 146 ' + (74 - h) + ' L146 74 Q100 58 54 74 Z" fill="' + k.gearColor + '"/>';
+    } else if (k.gear === 1) {
+      o += '<path d="M52 70 Q52 24 100 24 Q148 24 148 70 Q100 54 52 70 Z" fill="' + k.gearColor + '"/><path d="M50 70 Q100 50 150 70 Q130 84 84 80 Q60 78 50 70 Z" fill="' + k.gearColor + '"/><path d="M50 70 Q100 50 150 70 Q130 84 84 80 Q60 78 50 70 Z" fill="' + dark + '"/>';
+    } else if (k.gear === 2) {
+      o += '<path d="M54 60 Q100 44 146 60 L146 72 Q100 56 54 72 Z" fill="' + k.gearColor + '"/><path d="M50 72 Q100 54 150 72 Q128 86 84 82 Q60 80 50 72 Z" fill="' + k.gearColor + '"/>';
+    }
+    // Visage.
+    o += '<path d="M72 86 Q82 81 92 86" stroke="' + k.hair + '" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M108 86 Q118 81 128 86" stroke="' + k.hair + '" stroke-width="4" fill="none" stroke-linecap="round"/>';
+    o += '<ellipse cx="82" cy="97" rx="7.5" ry="5" fill="#f4f1ea"/><ellipse cx="118" cy="97" rx="7.5" ry="5" fill="#f4f1ea"/>';
+    o += '<circle cx="82" cy="97" r="3.6" fill="#241a16"/><circle cx="118" cy="97" r="3.6" fill="#241a16"/>';
+    o += '<path d="M100 100 Q96 114 100 116 Q104 117 106 114" stroke="' + dark + '" stroke-width="3.5" fill="none" stroke-linecap="round"/>';
+    o += '<path d="M86 126 Q100 137 114 126" stroke="#8c3b3b" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
+    return o + '</g></svg>';
+  }
+
   // À l'accueil du jeu, personne ne swingue : un simple appui choisit le nombre de joueurs.
   Array.prototype.forEach.call(modesEl.querySelectorAll('button'), function (button) {
     button.addEventListener('pointerdown', function (event) {
@@ -454,7 +557,7 @@
       var item = list[i] || ['', ''];
       tools[i] = item[0];
       $('tool' + (i + 1) + 'Label').textContent = item[1];
-      $('tool' + (i + 1)).style.visibility = item[0] ? 'visible' : 'hidden';
+      $('tool' + (i + 1)).style.display = item[0] ? '' : 'none';
     }
   }
 
@@ -462,122 +565,115 @@
     if (!started) { return; }
 
     var connected = socket && socket.readyState === 1;
-    var source = simulated ? 'capteurs simulés' : rate + ' mesures/s';
     linkEl.className = connected ? '' : 'error';
-    linkEl.textContent = connected
-      ? source + (roundTrip >= 0 ? ' · ' + roundTrip.toFixed(0) + ' ms' : '')
-      : 'Connexion au jeu perdue. Nouvelle tentative…';
+    linkEl.textContent = connected ? (roundTrip >= 0 ? roundTrip.toFixed(0) + ' ms' : '') : 'Hors ligne';
 
-    seatEl.textContent = slot >= 0 ? 'J' + (slot + 1) + (playerName ? ' · ' + playerName : '') : (playerName || '…');
+    seatEl.textContent = playerName || (slot >= 0 ? 'J' + (slot + 1) : '…');
     seatEl.className = game && game.team >= 0 ? 'team' + game.team : '';
 
+    var menu = connected && game && game.screen === 'Menu' && slot >= 0;
+    playEl.className = menu ? 'lobby' : '';
+    modesEl.hidden = !menu;
+    skinEl.hidden = !menu;
+    dotsEl.hidden = !menu;
+    $('score').hidden = !connected || !game || game.screen === 'Menu';
+
     if (connected && slot === -1) {
-      modesEl.hidden = true; seatsEl.hidden = true;
       setTools([]);
-      setMessage('Partie complète', "Quatre téléphones jouent déjà. Attends qu'une place se libère.", 'bad');
+      setMessage('Complet', 'Quatre joueurs déjà.', 'bad');
       setAction('', '', '', '');
       return;
     }
 
     if (!connected || !game) {
-      modesEl.hidden = true; seatsEl.hidden = true;
       setTools([]);
-      setMessage(connected ? 'Raquette active' : 'Jeu introuvable',
-        connected ? 'En attente du jeu.' : 'Vérifie que le jeu est lancé sur le PC.', connected ? '' : 'bad');
+      setMessage(connected ? 'Connexion…' : 'Jeu introuvable', '', connected ? '' : 'bad');
       setAction('', '', '', '');
       return;
     }
 
     var mine = game.team;
     var playing = mine >= 0;
-    var menu = game.screen === 'Menu';
-    $('score').hidden = menu;
-    modesEl.hidden = !menu;
-    seatsEl.hidden = !menu;
 
     for (var team = 0; team < 2; team++) {
       $('games' + team).textContent = game.games[team];
       $('points' + team).textContent = game.points[team];
-      $('name' + team).textContent = (game.names[team] || ('Camp ' + (team + 1))) + (team === mine ? '  (toi)' : '');
-      $('row' + team).className = 'row' + (game.server === String(team) ? ' serving' : '');
+      $('name' + team).textContent = game.names[team] || ('Camp ' + (team + 1));
+      $('row' + team).className = 'row' + (game.server === String(team) ? ' serving' : '') + (team === mine ? ' mine' : '');
     }
 
-    var hand = ['hand', game.hand === 'L' ? 'Main : gauche' : 'Main : droite'];
+    var hand = ['hand', game.hand === 'L' ? 'Gaucher' : 'Droitier'];
     var level = ['level', 'Ordi : ' + levelName(game.level)];
 
     if (menu) {
-      // Accueil du jeu : nombre de joueurs, places, bouton pour lancer la partie.
+      // Accueil du jeu : son personnage, le nombre de joueurs, « Jouer ».
       Array.prototype.forEach.call(modesEl.querySelectorAll('button'), function (button) {
         button.className = parseInt(button.getAttribute('data-mode'), 10) === game.players ? 'on' : '';
       });
-      Array.prototype.forEach.call(seatsEl.children, function (seat, index) {
-        var ready = (game.occupied >> index) & 1;
-        seat.className = index >= game.players ? 'off' : (ready ? 'ready' : '');
-        seat.textContent = 'J' + (index + 1) + (index === slot ? ' (toi)' : '') + (ready ? ' ✓' : (index < game.players ? ' ordi' : ''));
-      });
-      setTools([level, hand]);
-      if (playing) {
-        var detail = "Seul contre l'ordinateur.";
-        if (game.players === 4) {
-          detail = mine === 0 ? 'Équipe framboise, avec J' + (slot === 0 ? 2 : 1) + '.' : 'Équipe lavande, avec J' + (slot === 2 ? 4 : 3) + '.';
-        } else if (game.players === 2) {
-          detail = "Duel : chacun sa moitié d'écran.";
-        }
-        setMessage('Tu es le joueur ' + (slot + 1), detail, 'accent');
-      } else {
-        setMessage('En attente', 'Cette partie se joue à ' + game.players + '. Choisis plus de joueurs pour entrer.', '');
+      var shown = skin >= 0 ? skin : game.skin;
+      var key = shown + '/' + mine + '/' + skins.length;
+      if (skins.length && key !== drawnSkin) {
+        drawnSkin = key;
+        var who = skins[shown % skins.length];
+        avatarEl.innerHTML = portrait(who, mine);
+        skinNameEl.textContent = who.name;
+        var dots = '';
+        for (var d = 0; d < skins.length; d++) { dots += d === shown ? '<i class="on"></i>' : '<i></i>'; }
+        dotsEl.innerHTML = dots;
       }
-      setAction('start', 'JOUER', 'Maintiens appuyé', 'live');
+      setTools([level, hand]);
+      setAction('start', 'JOUER', '', 'live');
       return;
     }
 
     if (game.screen === 'Results') {
       setTools([['menu', 'Accueil'], level]);
+      var final = game.games[0] + ' – ' + game.games[1];
       if (game.outcome === '1') {
-        setMessage('Victoire !', game.games[0] + ' jeux à ' + game.games[1] + '.', 'good');
+        setMessage('Victoire !', final, 'good');
       } else if (game.outcome === '2') {
-        setMessage('Défaite', game.games[0] + ' jeux à ' + game.games[1] + '. La revanche ?', 'bad');
+        setMessage('Défaite', final, 'bad');
       } else {
-        setMessage('Set terminé', game.games[0] + ' jeux à ' + game.games[1] + '.', 'accent');
+        setMessage('Terminé', final, 'accent');
       }
-      setAction('restart', 'REJOUER', 'Maintiens appuyé', 'live');
+      setAction('restart', 'REJOUER', '', 'live');
       return;
     }
 
     // Match en cours.
-    var second = game.faults > 0 ? 'Deuxième balle' : '';
+    var second = game.faults > 0 ? '2e balle' : '';
     if (game.paused) {
       setTools([['recenter', 'Recentrer'], ['pause', 'Reprendre'], ['menu', 'Accueil'], hand]);
-      setMessage('Pause', 'Le match est en pause.', 'accent');
+      setMessage('Pause', '', 'accent');
       setAction('resume', 'REPRENDRE', '', 'live');
       return;
     }
 
     setTools([['recenter', 'Recentrer'], ['pause', 'Pause'], level, hand]);
     if (!playing) {
-      setMessage('Match en cours', 'Tu joueras à la prochaine partie.', '');
+      setMessage('Prochaine partie', '', '');
       setAction('', '', '', '');
     } else if (game.phase === 'SetOver') {
-      showOutcomeOr('Set terminé', game.games[0] + ' jeux à ' + game.games[1] + '.');
+      showOutcomeOr('Terminé', game.games[0] + ' – ' + game.games[1]);
       setAction('', '', '', '');
     } else if (game.phase === 'PreServe' && game.serving) {
-      showOutcomeOr('À toi de servir', second || 'Lève le téléphone pour lancer la balle : plus vite tu le lèves, plus elle monte.');
+      showOutcomeOr('À toi de servir', second || 'Lève le téléphone');
       if (game.ready) {
-        setAction('toss', 'LANCER LA BALLE', "Puis frappe d'un swing", 'live');
+        setAction('toss', 'LANCER', '', 'live');
       } else {
-        setAction('', 'En place…', '', '');
+        setAction('', '', '', '');
       }
     } else if (game.phase === 'Toss' && game.serving) {
-      setMessage('Frappe !', 'Swing quand la balle redescend.', 'accent');
+      setMessage('Frappe !', '', 'accent');
       setAction('', 'FRAPPE !', '', 'hit');
     } else if (game.phase === 'PreServe') {
-      showOutcomeOr(game.server === String(mine) ? 'Ton partenaire sert' : 'Service adverse', second);
-      setAction('', 'Prépare-toi', '', '');
+      showOutcomeOr(game.server === String(mine) ? 'Ton équipe sert' : 'Retour', second);
+      setAction('', '', '', '');
     } else if (game.phase === 'PointOver') {
-      showOutcomeOr('Point terminé', 'Un swing passe à la suite.');
+      showOutcomeOr('', '');
       setAction('', '', '', '');
     } else {
-      showOutcomeOr('À toi de jouer', 'Frappe la balle après son rebond.');
+      showOutcomeOr('Joue !', '');
       setAction('', '', '', '');
     }
   }
@@ -623,7 +719,7 @@
     Promise.all(permissions).then(function (results) {
       for (var i = 0; i < results.length; i++) {
         if (results[i] !== 'granted') {
-          setStatus('Accès aux capteurs refusé. Ferme cet onglet, rouvre la page et accepte la demande.', 'error');
+          setStatus('Capteurs refusés. Rouvre la page et accepte.', 'error');
           return;
         }
       }
@@ -631,7 +727,7 @@
       started = true;
       startButton.hidden = true;
       nameInput.hidden = true;
-      setStatus('Connexion au jeu…');
+      setStatus('Connexion…');
       window.addEventListener('devicemotion', onMotion);
       window.addEventListener('deviceorientation', onOrientation);
       requestWakeLock();
@@ -651,7 +747,7 @@
           showPlay();
         } else if (waited >= 1500) {
           clearInterval(check);
-          setStatus('Aucun capteur de mouvement détecté sur cet appareil.', 'error');
+          setStatus('Aucun capteur de mouvement ici.', 'error');
           simulateButton.hidden = false;
         }
       }, 100);
@@ -675,7 +771,7 @@
   }, 1000);
 
   if (!window.isSecureContext) {
-    setStatus('Cette page doit être ouverte en HTTPS pour accéder aux capteurs.', 'error');
+    setStatus('Ouvre cette page en HTTPS.', 'error');
   }
 })();
 </script>

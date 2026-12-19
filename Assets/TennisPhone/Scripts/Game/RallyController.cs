@@ -224,6 +224,101 @@ namespace TennisPhone
             return slot == 0 || demo || Time.unscaledTime - lastSeen[slot] < SeatGraceSeconds;
         }
 
+        /// <summary>Un joueur a choisi un autre personnage.</summary>
+        public event System.Action LooksChanged;
+
+        readonly int[] slotSkins = { 0, 1, 2, 3 };
+
+        /// <summary>Rang, dans la bibliothèque, du personnage choisi par le joueur de cette place.</summary>
+        public int SkinOfSlot(int slot)
+        {
+            return slot >= 0 && slot < MaxPlayers ? slotSkins[slot] : 0;
+        }
+
+        /// <summary>Choisit le personnage du joueur de cette place.</summary>
+        public void SetSkin(int slot, int skin)
+        {
+            if (slot < 0 || slot >= MaxPlayers)
+            {
+                return;
+            }
+
+            skin = ((skin % SkinLibrary.Count) + SkinLibrary.Count) % SkinLibrary.Count;
+            if (slotSkins[slot] != skin)
+            {
+                slotSkins[slot] = skin;
+                LooksChanged?.Invoke();
+                RefreshSeats();
+            }
+        }
+
+        /// <summary>
+        /// Personnage d'un joueur du match : celui choisi par son joueur ; pour l'ordinateur, un
+        /// personnage de la bibliothèque qu'aucun joueur n'a pris.
+        /// </summary>
+        public int SkinOfAthlete(Athlete athlete)
+        {
+            return SkinFor(athlete.Index, athlete.Human);
+        }
+
+        /// <summary>Vrai si quelqu'un (téléphone, clavier) tient la place de ce personnage, dans le mode choisi.</summary>
+        public bool SeatHuman(int athleteIndex)
+        {
+            int slot = SlotOfAthlete(CurrentMode, athleteIndex);
+            return slot >= 0 && SeatTaken(slot);
+        }
+
+        /// <summary>Personnage de ce joueur à l'accueil, avant le match.</summary>
+        public int LobbySkin(int athleteIndex)
+        {
+            return SkinFor(athleteIndex, SeatHuman(athleteIndex));
+        }
+
+        /// <summary>Nom de ce joueur à l'accueil : son prénom, « J1 », ou « Ordi ».</summary>
+        public string LobbyName(int athleteIndex)
+        {
+            return SeatHuman(athleteIndex) ? PlayerName(SlotOfAthlete(CurrentMode, athleteIndex)) : "Ordi";
+        }
+
+        /// <summary>Main du joueur qui tient la place de ce personnage.</summary>
+        public Handedness LobbyHand(int athleteIndex)
+        {
+            int slot = SlotOfAthlete(CurrentMode, athleteIndex);
+            return slot >= 0 && SeatTaken(slot) ? inputs[slot].Handedness : Handedness.Right;
+        }
+
+        MatchMode CurrentMode => engine != null ? engine.Mode : mode;
+
+        int SkinFor(int athleteIndex, bool human)
+        {
+            MatchMode current = CurrentMode;
+            int slot = SlotOfAthlete(current, athleteIndex);
+            if (human && slot >= 0)
+            {
+                return slotSkins[slot];
+            }
+
+            // L'ordinateur prend un personnage qu'aucun joueur présent n'a choisi.
+            int players = PlayersOf(current);
+            int candidate = 6 + athleteIndex * 2;
+            for (int tries = 0; tries < SkinLibrary.Count; tries++)
+            {
+                int skin = (candidate + tries) % SkinLibrary.Count;
+                bool taken = false;
+                for (int other = 0; other < players; other++)
+                {
+                    taken |= SeatTaken(other) && slotSkins[other] == skin;
+                }
+
+                if (!taken)
+                {
+                    return skin;
+                }
+            }
+
+            return candidate % SkinLibrary.Count;
+        }
+
         /// <summary>Nom affiché du joueur de cette place : celui saisi sur son téléphone, sinon « J1 »…</summary>
         public string PlayerName(int slot)
         {
@@ -597,6 +692,16 @@ namespace TennisPhone
             {
                 playerNames[slot] = CleanName(command.Substring(5));
                 RefreshSeats();
+                return;
+            }
+
+            if (command.StartsWith("skin:"))
+            {
+                if (int.TryParse(command.Substring(5), out int skin))
+                {
+                    SetSkin(slot, skin);
+                }
+
                 return;
             }
 

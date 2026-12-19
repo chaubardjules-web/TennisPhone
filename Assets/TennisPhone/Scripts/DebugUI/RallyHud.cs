@@ -441,182 +441,151 @@ namespace TennisPhone
 
         void DrawMenu()
         {
-            // Voile sombre sur le match de démonstration : le menu se lit, le court reste vivant derrière.
-            HudSkin.Panel(new Rect(0f, 0f, width, ReferenceHeight), Palette.WithAlpha(Palette.Encre, 0.5f), 0f);
+            // Les personnages des joueurs sont dans la scène ; l'écran ne porte que l'essentiel :
+            // le titre, les prénoms, le nombre de joueurs, « Jouer » et le code à scanner.
+            HudSkin.Panel(new Rect(0f, 0f, width, 128f), Palette.WithAlpha(Palette.Encre, 0.34f), 0f);
+            HudSkin.Panel(new Rect(0f, ReferenceHeight - 112f, width, 112f), Palette.WithAlpha(Palette.Encre, 0.5f), 0f);
 
-            float center = width * 0.5f;
-            HudSkin.Label(new Rect(0f, 34f, width, 84f), Title, HudSkin.Text(HudFont.ExtraBold, 78, TextAnchor.MiddleCenter),
+            HudSkin.Label(new Rect(44f, 18f, 640f, 68f), Title, HudSkin.Text(HudFont.ExtraBold, 62, TextAnchor.MiddleLeft),
                 Palette.Creme);
-            DrawBrand(center, 124f);
+            DrawBrand(48f, 84f);
 
-            // Trois cartes : 1, 2 ou 4 joueurs.
-            string[] counts = { "1", "2", "4" };
-            string[] names = { "JOUEUR", "JOUEURS", "JOUEURS" };
-            string[] details = { "Simple contre l'ordinateur", "Duel · écran scindé", "Double · écran scindé" };
-            const float cardWidth = 230f;
-            const float cardGap = 22f;
-            float left = center - (cardWidth * 3f + cardGap * 2f) * 0.5f - 130f;
-            for (int i = 0; i < 3; i++)
+            // Prénom sous chaque personnage ; « VS » entre les deux camps.
+            if (visuals != null && visuals.LobbyCount > 0)
             {
-                var card = new Rect(left + i * (cardWidth + cardGap), 178f, cardWidth, 190f);
-                bool selected = (int)rally.Mode == i;
-                HudSkin.Panel(card, selected ? Palette.Creme : HudSkin.Slate, 24f);
-                if (selected)
+                GUIStyle tag = HudSkin.Text(HudFont.ExtraBold, 24, TextAnchor.MiddleCenter);
+                for (int i = 0; i < visuals.LobbyCount; i++)
                 {
-                    HudSkin.Outline(new Rect(card.x - 5f, card.y - 5f, card.width + 10f, card.height + 10f), Palette.Moutarde, 28f, 5f);
+                    int athlete = visuals.LobbyAthlete(i);
+                    Vector2 feet = visuals.LobbyFeet(i) / uiScale;
+                    bool human = rally.SeatHuman(athlete);
+                    string name = rally.LobbyName(athlete).ToUpperInvariant();
+                    float tagWidth = Mathf.Max(132f, HudSkin.Measure(name, tag).x + 62f);
+                    var pill = new Rect(feet.x - tagWidth * 0.5f, feet.y + 10f, tagWidth, 42f);
+                    HudSkin.Alpha = human ? 1f : 0.72f;
+                    HudSkin.Panel(pill, human ? Palette.Creme : HudSkin.Slate, 21f);
+                    HudSkin.Disc(new Vector2(pill.x + 21f, pill.center.y), 18f, TeamColor(athlete % 2));
+                    HudSkin.Label(new Rect(pill.x + 34f, pill.y, pill.width - 46f, pill.height), name, tag,
+                        human ? Palette.Encre : Palette.GrisClair);
+                    HudSkin.Alpha = 1f;
                 }
 
-                Color ink = selected ? Palette.Encre : Palette.Creme;
-                HudSkin.Label(new Rect(card.x, card.y + 14f, card.width, 96f), counts[i],
-                    HudSkin.Text(HudFont.ExtraBold, 92, TextAnchor.MiddleCenter), selected ? Palette.Framboise : Palette.Creme);
-                HudSkin.Label(new Rect(card.x, card.y + 110f, card.width, 30f), names[i],
-                    HudSkin.Text(HudFont.ExtraBold, 24, TextAnchor.MiddleCenter), ink);
-                HudSkin.Label(new Rect(card.x, card.y + 146f, card.width, 26f), details[i],
-                    HudSkin.Text(HudFont.Medium, 18, TextAnchor.MiddleCenter), selected ? Palette.Cellule : Palette.GrisClair);
+                Vector2 middle = visuals.LobbyCenter / uiScale;
+                GUIStyle versus = HudSkin.Text(HudFont.ExtraBold, 54, TextAnchor.MiddleCenter);
+                HudSkin.Label(new Rect(middle.x - 80f + 3f, middle.y - 40f + 3f, 160f, 80f), "VS", versus, Palette.WithAlpha(Palette.Encre, 0.6f));
+                HudSkin.Label(new Rect(middle.x - 80f, middle.y - 40f, 160f, 80f), "VS", versus, Palette.Moutarde);
+            }
+
+            // Bas de l'écran : 1, 2 ou 4 joueurs, « Jouer », niveau de l'ordinateur.
+            const float tile = 76f;
+            float x = 44f;
+            float y = ReferenceHeight - 94f;
+            string[] counts = { "1", "2", "4" };
+            GUIStyle number = HudSkin.Text(HudFont.ExtraBold, 46, TextAnchor.MiddleCenter);
+            for (int i = 0; i < 3; i++)
+            {
+                var card = new Rect(x + i * (tile + 12f), y, tile, tile);
+                bool selected = (int)rally.Mode == i;
+                if (selected)
+                {
+                    HudSkin.Outline(new Rect(card.x - 4f, card.y - 4f, card.width + 8f, card.height + 8f), Palette.Moutarde, 24f, 4f);
+                }
+
+                HudSkin.Panel(card, selected ? Palette.Creme : HudSkin.Slate, 20f);
+                HudSkin.Label(card, counts[i], number, selected ? Palette.Framboise : Palette.Creme);
                 if (Clicked(card))
                 {
                     rally.SelectMode((MatchMode)i);
                 }
             }
 
-            DrawJoinCard(new Rect(left + 3f * (cardWidth + cardGap), 178f, 260f, 422f));
-            DrawSeats(new Rect(left, 388f, cardWidth * 3f + cardGap * 2f, 90f));
-
-            // Niveau de l'ordinateur et bouton « Jouer ».
-            GUIStyle small = HudSkin.Text(HudFont.SemiBold, 20, TextAnchor.MiddleCenter);
-            var level = new Rect(left + 20f, 512f, 300f, 60f);
-            HudSkin.Pill(level, "Niveau de l'ordi : " + LevelName(rally.Difficulty), small, HudSkin.Slate, Palette.Creme);
+            GUIStyle caption = HudSkin.Text(HudFont.ExtraBold, 17, TextAnchor.MiddleLeft);
+            HudSkin.Label(new Rect(x + 3f * (tile + 12f) + 4f, y + 8f, 120f, 26f), rally.PlayerCount > 1 ? "JOUEURS" : "JOUEUR", caption,
+                Palette.Creme);
+            var level = new Rect(x + 3f * (tile + 12f) + 2f, y + 38f, 150f, 34f);
+            HudSkin.Pill(level, "ORDI · " + LevelName(rally.Difficulty).ToUpperInvariant(),
+                HudSkin.Text(HudFont.ExtraBold, 15, TextAnchor.MiddleCenter), HudSkin.Slate, Palette.GrisClair);
             if (Clicked(level))
             {
                 rally.CycleDifficulty();
             }
 
-            var play = new Rect(left + 350f, 504f, 364f, 76f);
+            var play = new Rect(x + 3f * (tile + 12f) + 176f, y, 300f, tile);
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.2f);
             HudSkin.Panel(new Rect(play.x - 4f * pulse, play.y - 4f * pulse, play.width + 8f * pulse, play.height + 8f * pulse),
                 Palette.WithAlpha(Palette.Moutarde, 0.45f), 42f);
-            HudSkin.Pill(play, "JOUER", HudSkin.Text(HudFont.ExtraBold, 40, TextAnchor.MiddleCenter), Palette.Moutarde, Palette.Encre);
+            HudSkin.Pill(play, "JOUER", HudSkin.Text(HudFont.ExtraBold, 42, TextAnchor.MiddleCenter), Palette.Moutarde, Palette.Encre);
             if (Clicked(play))
             {
                 rally.StartMatch();
             }
 
-            HudSkin.Label(new Rect(0f, 610f, width, 26f),
-                "Téléphone : choisis et lance la partie depuis ton écran  ·  Clavier : 1, 2, 4 · D niveau · Entrée jouer · Échap maintenu : quitter",
-                HudSkin.Text(HudFont.Medium, 18, TextAnchor.MiddleCenter), Palette.GrisClair);
+            DrawJoinCard(new Rect(width - 292f, 148f, 248f, 0f));
 
             if (!string.IsNullOrEmpty(link != null ? link.Error : null))
             {
-                HudSkin.Pill(new Rect(center - 420f, 650f, 840f, 34f), link.Error, small, Palette.Corail, Palette.Encre);
+                HudSkin.Pill(new Rect(width * 0.5f - 420f, 132f, 840f, 34f), link.Error,
+                    HudSkin.Text(HudFont.SemiBold, 18, TextAnchor.MiddleCenter), Palette.Corail, Palette.Encre);
             }
         }
 
-        /// <summary>« Deloitte. Digital », avec son point vert.</summary>
-        void DrawBrand(float center, float y)
+        /// <summary>« Deloitte. Digital », avec son point vert, à partir de x.</summary>
+        void DrawBrand(float x, float y)
         {
-            GUIStyle style = HudSkin.Text(HudFont.ExtraBold, 26, TextAnchor.MiddleLeft);
+            GUIStyle style = HudSkin.Text(HudFont.ExtraBold, 24, TextAnchor.MiddleLeft);
             float first = HudSkin.Measure("Deloitte", style).x;
             float dot = HudSkin.Measure(".", style).x;
             float second = HudSkin.Measure(" Digital", style).x;
-            float x = center - (first + dot + second) * 0.5f;
-            HudSkin.Label(new Rect(x, y, first + 2f, 34f), "Deloitte", style, Palette.Blanc);
-            HudSkin.Label(new Rect(x + first, y, dot + 2f, 34f), ".", style, Palette.Hex(0x86BC25));
-            HudSkin.Label(new Rect(x + first + dot, y, second + 4f, 34f), " Digital", style, Palette.Blanc);
+            HudSkin.Label(new Rect(x, y, first + 2f, 32f), "Deloitte", style, Palette.Blanc);
+            HudSkin.Label(new Rect(x + first, y, dot + 2f, 32f), ".", style, Palette.Hex(0x86BC25));
+            HudSkin.Label(new Rect(x + first + dot, y, second + 4f, 32f), " Digital", style, Palette.Blanc);
         }
 
-        /// <summary>Code QR de la page manette : chaque joueur le scanne pour prendre une raquette.</summary>
+        /// <summary>
+        /// Code à scanner pour prendre une raquette, et, plus petit, celui qui prépare un téléphone
+        /// qui n'a jamais joué.
+        /// </summary>
         void DrawJoinCard(Rect card)
         {
-            HudSkin.Panel(card, HudSkin.Slate, 24f);
-            HudSkin.Label(new Rect(card.x, card.y + 10f, card.width, 28f), "PRENDS UNE RAQUETTE",
-                HudSkin.Text(HudFont.ExtraBold, 20, TextAnchor.MiddleCenter), Palette.Creme);
-
             string url = link != null ? link.ControllerUrl : null;
-            var qr = new Rect(card.center.x - 92f, card.y + 42f, 184f, 184f);
-            HudSkin.Panel(qr, Palette.Blanc, 12f);
+            string setup = link != null ? link.OnboardingUrl : null;
+            bool hasSetup = !string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(setup);
+            card.height = hasSetup ? 412f : 306f;
+            HudSkin.Panel(card, Palette.WithAlpha(Palette.Encre, 0.82f), 26f);
+
+            var qr = new Rect(card.x + 20f, card.y + 20f, card.width - 40f, card.width - 40f);
+            HudSkin.Panel(qr, Palette.Blanc, 14f);
             if (!string.IsNullOrEmpty(url))
             {
-                GUI.DrawTexture(new Rect(qr.x + 8f, qr.y + 8f, qr.width - 16f, qr.height - 16f), QrTexture(url),
+                GUI.DrawTexture(new Rect(qr.x + 9f, qr.y + 9f, qr.width - 18f, qr.height - 18f), QrTexture(url),
                     ScaleMode.ScaleToFit, false);
             }
 
-            GUIStyle small = HudSkin.Text(HudFont.Medium, 18, TextAnchor.MiddleCenter);
-            HudSkin.Label(new Rect(card.x, card.y + 230f, card.width, 24f), "Scanne avec ton téléphone", small, Palette.GrisClair);
+            HudSkin.Label(new Rect(card.x, qr.yMax + 8f, card.width, 30f), "SCANNE POUR JOUER",
+                HudSkin.Text(HudFont.ExtraBold, 21, TextAnchor.MiddleCenter), Palette.Moutarde);
             string address = string.IsNullOrEmpty(url) ? "Serveur arrêté" : url.Replace("https://", string.Empty).TrimEnd('/');
             if (link != null && link.Addresses.Count > 1 && !string.IsNullOrEmpty(url))
             {
                 // Plusieurs réseaux sur ce PC : la touche A passe au suivant.
-                address += "  ·  A : réseau " + (link.AddressIndex + 1) + "/" + link.Addresses.Count;
+                address += "  ·  A : " + (link.AddressIndex + 1) + "/" + link.Addresses.Count;
             }
 
-            HudSkin.Label(new Rect(card.x, card.y + 254f, card.width, 22f), address,
-                HudSkin.Text(HudFont.Medium, 15, TextAnchor.MiddleCenter), Palette.Creme);
-
-            // Un téléphone qui n'a jamais joué installe d'abord le certificat du jeu.
-            string setup = link != null ? link.OnboardingUrl : null;
-            if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(setup))
+            HudSkin.Label(new Rect(card.x, qr.yMax + 38f, card.width, 22f), address,
+                HudSkin.Text(HudFont.Medium, 14, TextAnchor.MiddleCenter), Palette.GrisClair);
+            if (!hasSetup)
             {
                 return;
             }
 
-            HudSkin.Panel(new Rect(card.x + 12f, card.y + 288f, card.width - 24f, 122f), Palette.WithAlpha(Palette.Encre, 0.55f), 16f);
-            var first = new Rect(card.x + 22f, card.y + 298f, 102f, 102f);
+            // Un téléphone qui n'a jamais joué installe d'abord le certificat du jeu.
+            var first = new Rect(card.x + 20f, qr.yMax + 72f, 92f, 92f);
             HudSkin.Panel(first, Palette.Blanc, 8f);
             GUI.DrawTexture(new Rect(first.x + 5f, first.y + 5f, first.width - 10f, first.height - 10f), SetupQrTexture(setup),
                 ScaleMode.ScaleToFit, false);
-            var note = new Rect(first.xMax + 10f, first.y, card.xMax - first.xMax - 30f, 26f);
-            HudSkin.Label(note, "1re fois ?", HudSkin.Text(HudFont.ExtraBold, 18, TextAnchor.MiddleLeft), Palette.Moutarde);
-            GUIStyle wrapped = HudSkin.Text(HudFont.Medium, 14, TextAnchor.UpperLeft, true);
-            HudSkin.Label(new Rect(note.x, note.yMax + 2f, note.width, 76f), "Scanne d'abord ce code pour préparer ton téléphone.",
-                wrapped, Palette.GrisClair);
-        }
-
-        /// <summary>Les quatre places : qui a son téléphone, qui sera joué par l'ordinateur.</summary>
-        void DrawSeats(Rect area)
-        {
-            int players = rally.PlayerCount;
-            float seatWidth = (area.width - 3f * 12f) / 4f;
-            GUIStyle name = HudSkin.Text(HudFont.ExtraBold, 22, TextAnchor.MiddleLeft);
-            GUIStyle status = HudSkin.Text(HudFont.Medium, 18, TextAnchor.MiddleLeft);
-            for (int slot = 0; slot < RallyController.MaxPlayers; slot++)
-            {
-                var seat = new Rect(area.x + slot * (seatWidth + 12f), area.y, seatWidth, area.height);
-                bool used = slot < players;
-                bool phone = rally.PhoneConnected(slot);
-                int team = RallyController.TeamOfSlot(rally.Mode, slot);
-                HudSkin.Alpha = used ? 1f : 0.45f;
-                HudSkin.Panel(seat, HudSkin.Slate, 18f);
-                HudSkin.Disc(new Vector2(seat.x + 26f, seat.y + 28f), 20f, used ? TeamColor(team) : Palette.Piste);
-                HudSkin.Label(new Rect(seat.x + 46f, seat.y + 12f, seat.width - 52f, 30f), rally.PlayerName(slot), name, Palette.Creme);
-
-                string text;
-                Color color;
-                if (phone)
-                {
-                    text = "Téléphone prêt";
-                    color = Palette.Menthe;
-                }
-                else if (!used)
-                {
-                    text = "—";
-                    color = Palette.GrisClair;
-                }
-                else if (slot == 0)
-                {
-                    text = "Clavier · souris";
-                    color = Palette.GrisClair;
-                }
-                else
-                {
-                    text = "Ordi (en attente)";
-                    color = Palette.Orange;
-                }
-
-                HudSkin.Disc(new Vector2(seat.x + 26f, seat.y + 62f), 10f, color);
-                HudSkin.Label(new Rect(seat.x + 46f, seat.y + 48f, seat.width - 50f, 28f), text, status, color);
-            }
-
-            HudSkin.Alpha = 1f;
+            HudSkin.Label(new Rect(first.xMax + 12f, first.y + 18f, card.xMax - first.xMax - 24f, 28f), "1re fois ?",
+                HudSkin.Text(HudFont.ExtraBold, 20, TextAnchor.MiddleLeft), Palette.Creme);
+            HudSkin.Label(new Rect(first.xMax + 12f, first.y + 46f, card.xMax - first.xMax - 24f, 24f), "Ce code d'abord",
+                HudSkin.Text(HudFont.Medium, 15, TextAnchor.MiddleLeft), Palette.GrisClair);
         }
 
         static string LevelName(AiDifficulty difficulty)

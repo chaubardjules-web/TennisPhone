@@ -112,6 +112,12 @@ namespace TennisPhone
                     SendAnnouncements(engine, slot);
                 }
 
+                if (arrived)
+                {
+                    // La bibliothèque de personnages, une fois, pour que la page dessine les choix.
+                    link.SendTo(slot, "sk|" + SkinLibrary.Describe());
+                }
+
                 string state = BuildState(engine, slot);
                 if (arrived || state != lastState[slot] || now - lastStateTime[slot] >= ResendInterval)
                 {
@@ -171,7 +177,8 @@ namespace TennisPhone
                 .Append('|').Append(Clean(inMatch ? rally.TeamName(1) : string.Empty))
                 .Append('|').Append(occupied.ToString(CultureInfo.InvariantCulture))
                 .Append('|').Append(outcome.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(rally.InputOf(slot).Handedness == Handedness.Left ? 'L' : 'R');
+                .Append('|').Append(rally.InputOf(slot).Handedness == Handedness.Left ? 'L' : 'R')
+                .Append('|').Append(rally.SkinOfSlot(slot).ToString(CultureInfo.InvariantCulture));
             return builder.ToString();
         }
 

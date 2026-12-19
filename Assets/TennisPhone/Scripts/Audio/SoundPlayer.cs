@@ -126,7 +126,7 @@ namespace TennisPhone
         // ---------------------------------------------------------------- Événements du match
 
         /// <summary>Derrière l'accueil, la démonstration joue en sourdine.</summary>
-        float Scene => rally.Attract ? 0.25f : 1f;
+        float Scene => rally.Attract ? 0f : 1f;
 
         void OnBallHit(HitInfo hit)
         {
