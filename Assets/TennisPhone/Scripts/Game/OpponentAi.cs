@@ -38,6 +38,9 @@ namespace TennisPhone
         [Tooltip("Proportion de coups imprécis quand il est bien placé.")]
         [Range(0f, 1f)] public float sloppyShotRate = 0.2f;
 
+        [Tooltip("Probabilité de manquer la balle la plus rapide (aucune sur une balle lente) : elle monte avec le carré de la vitesse.")]
+        [Range(0f, 1f)] public float fastBallMissRate = 0.3f;
+
         [Tooltip("Multiplicateur de l'erreur de visée quand il frappe en bout de course.")]
         [Min(1f)] public float stretchedErrorFactor = 2f;
 

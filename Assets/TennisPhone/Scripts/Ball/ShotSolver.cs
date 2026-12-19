@@ -18,16 +18,37 @@ namespace TennisPhone
     /// Calcule la frappe qui envoie la balle vers un point visé.
     /// Pour chaque angle de départ, on cherche la vitesse qui fait retomber la balle sur la cible,
     /// puis on garde la trajectoire qui passe le filet et dont la vitesse est la plus proche
-    /// de celle demandée.
+    /// de celle demandée. Les angles sont essayés à grands pas, puis à petits pas autour du meilleur :
+    /// le calcul reste court, pour ne pas faire sauter une image à chaque frappe.
     /// </summary>
     public static class ShotSolver
     {
         const float MinAngle = -10f;
         const float MaxAngle = 55f;
-        const float AngleStep = 1.5f;
+        const float CoarseStep = 4.5f;
+        const float FineStep = 1.5f;
         const float MinSpeed = 4f;
         const float MaxSpeed = 70f;
-        const int SpeedIterations = 14;
+        const int SpeedIterations = 11;
+
+        /// <summary>Recherche en cours : ce qu'on vise et le meilleur résultat trouvé.</summary>
+        struct Search
+        {
+            public Vector3 Start;
+            public Vector3 Direction;
+            public Vector3 Spin;
+            public float Distance;
+            public float DesiredSpeed;
+            public float NetMargin;
+            public bool MustCrossNet;
+
+            public ShotSolution Best;
+            public float BestScore;
+            public float BestAngle;
+            public ShotSolution Fallback;
+            public float FallbackClearance;
+            public float FallbackAngle;
+        }
 
         /// <param name="start">Position de la balle au moment de la frappe.</param>
         /// <param name="target">Point visé au sol (seuls x et z comptent).</param>
@@ -41,73 +62,103 @@ namespace TennisPhone
             float distance = toTarget.magnitude;
             Vector3 direction = distance > 1e-3f ? toTarget / distance : Vector3.forward;
 
-            // Lift : le dessus de la balle tourne vers l'avant.
-            Vector3 spin = Vector3.Cross(Vector3.up, direction) * spinRate;
-            bool mustCrossNet = start.z * target.z < 0f;
-
-            var best = new ShotSolution();
-            float bestScore = float.PositiveInfinity;
-            var fallback = new ShotSolution();
-            float fallbackClearance = float.NegativeInfinity;
-
-            for (float angle = MinAngle; angle <= MaxAngle; angle += AngleStep)
+            var search = new Search
             {
-                float radians = angle * Mathf.Deg2Rad;
-                Vector3 launch = direction * Mathf.Cos(radians) + Vector3.up * Mathf.Sin(radians);
+                Start = start,
+                Direction = direction,
 
-                // La distance parcourue augmente avec la vitesse : recherche par dichotomie.
-                float low = MinSpeed;
-                float high = MaxSpeed;
-                if (Reach(start, launch * high, spin, direction, ball, court) < distance)
-                {
-                    continue;
-                }
+                // Lift : le dessus de la balle tourne vers l'avant.
+                Spin = Vector3.Cross(Vector3.up, direction) * spinRate,
+                Distance = distance,
+                DesiredSpeed = desiredSpeed,
+                NetMargin = netMargin,
+                MustCrossNet = start.z * target.z < 0f,
+                BestScore = float.PositiveInfinity,
+                FallbackClearance = float.NegativeInfinity,
+                BestAngle = float.NaN,
+                FallbackAngle = float.NaN,
+            };
 
-                for (int i = 0; i < SpeedIterations; i++)
+            for (float angle = MinAngle; angle <= MaxAngle; angle += CoarseStep)
+            {
+                Try(ref search, angle, ball, court);
+            }
+
+            // Affinage autour du meilleur angle (ou, faute de mieux, de celui qui frôle le plus haut le filet).
+            float center = search.BestScore < float.PositiveInfinity ? search.BestAngle : search.FallbackAngle;
+            if (!float.IsNaN(center))
+            {
+                for (float offset = -CoarseStep + FineStep; offset < CoarseStep - 0.01f; offset += FineStep)
                 {
-                    float middle = (low + high) * 0.5f;
-                    if (Reach(start, launch * middle, spin, direction, ball, court) < distance)
+                    float angle = center + offset;
+                    if (Mathf.Abs(offset) > 0.01f && angle >= MinAngle && angle <= MaxAngle)
                     {
-                        low = middle;
+                        Try(ref search, angle, ball, court);
                     }
-                    else
-                    {
-                        high = middle;
-                    }
-                }
-
-                float speed = (low + high) * 0.5f;
-                var state = new BallState { Position = start, Velocity = launch * speed, Spin = spin };
-                BallPrediction prediction = BallPhysics.Predict(state, ball, court, false);
-                if (!prediction.Lands)
-                {
-                    continue;
-                }
-
-                float clearance = mustCrossNet
-                    ? (prediction.CrossesNet ? prediction.NetClearance : float.NegativeInfinity)
-                    : float.PositiveInfinity;
-
-                var candidate = new ShotSolution { Velocity = state.Velocity, Spin = spin, Speed = speed };
-                if (clearance >= netMargin)
-                {
-                    float score = Mathf.Abs(speed - desiredSpeed);
-                    if (score < bestScore)
-                    {
-                        bestScore = score;
-                        best = candidate;
-                        best.ClearsNet = true;
-                    }
-                }
-                else if (clearance > fallbackClearance)
-                {
-                    fallbackClearance = clearance;
-                    fallback = candidate;
-                    fallback.ClearsNet = clearance >= 0f;
                 }
             }
 
-            return bestScore < float.PositiveInfinity ? best : fallback;
+            return search.BestScore < float.PositiveInfinity ? search.Best : search.Fallback;
+        }
+
+        /// <summary>Essaie un angle de départ et retient la trajectoire si elle est meilleure.</summary>
+        static void Try(ref Search search, float angle, in BallSettings ball, in CourtDimensions court)
+        {
+            float radians = angle * Mathf.Deg2Rad;
+            Vector3 launch = search.Direction * Mathf.Cos(radians) + Vector3.up * Mathf.Sin(radians);
+
+            // La distance parcourue augmente avec la vitesse : recherche par dichotomie.
+            float low = MinSpeed;
+            float high = MaxSpeed;
+            if (Reach(search.Start, launch * high, search.Spin, search.Direction, ball, court) < search.Distance)
+            {
+                return;
+            }
+
+            for (int i = 0; i < SpeedIterations; i++)
+            {
+                float middle = (low + high) * 0.5f;
+                if (Reach(search.Start, launch * middle, search.Spin, search.Direction, ball, court) < search.Distance)
+                {
+                    low = middle;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+
+            float speed = (low + high) * 0.5f;
+            var state = new BallState { Position = search.Start, Velocity = launch * speed, Spin = search.Spin };
+            BallPrediction prediction = BallPhysics.Predict(state, ball, court, false);
+            if (!prediction.Lands)
+            {
+                return;
+            }
+
+            float clearance = search.MustCrossNet
+                ? (prediction.CrossesNet ? prediction.NetClearance : float.NegativeInfinity)
+                : float.PositiveInfinity;
+
+            var candidate = new ShotSolution { Velocity = state.Velocity, Spin = search.Spin, Speed = speed };
+            if (clearance >= search.NetMargin)
+            {
+                float score = Mathf.Abs(speed - search.DesiredSpeed);
+                if (score < search.BestScore)
+                {
+                    search.BestScore = score;
+                    search.BestAngle = angle;
+                    search.Best = candidate;
+                    search.Best.ClearsNet = true;
+                }
+            }
+            else if (clearance > search.FallbackClearance)
+            {
+                search.FallbackClearance = clearance;
+                search.FallbackAngle = angle;
+                search.Fallback = candidate;
+                search.Fallback.ClearsNet = clearance >= 0f;
+            }
         }
 
         /// <summary>Distance horizontale parcourue jusqu'au premier rebond, le long de la direction visée.</summary>

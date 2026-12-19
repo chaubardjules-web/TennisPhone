@@ -28,7 +28,9 @@ namespace TennisPhone
         }
 
         /// <param name="handedness">Main qui tient la raquette de ce joueur.</param>
-        public static Plan Build(SwingEvent swing, float timing, int towardSide, GameplayConfig config, Handedness handedness)
+        /// <param name="widthScale">Largeur du court par rapport au court de simple (plus de 1 en double).</param>
+        public static Plan Build(SwingEvent swing, float timing, int towardSide, GameplayConfig config, Handedness handedness,
+            float widthScale = 1f)
         {
             float power = Mathf.Clamp01(swing.Power);
             float lift = Mathf.Clamp01(swing.Spin);
@@ -38,12 +40,15 @@ namespace TennisPhone
             // Tard : elle part du côté de la raquette (long de ligne).
             float racketSide = (swing.Side == SwingSide.Forehand ? 1f : -1f)
                 * (handedness == Handedness.Right ? 1f : -1f);
-            float lateral = Mathf.Clamp(timing, -1f, 1f) * racketSide * config.aimMaxOffset;
+            float clamped = Mathf.Clamp(timing, -1f, 1f);
+            float lateral = clamped * racketSide * config.aimMaxOffset * widthScale;
 
             // La droite d'un joueur qui regarde vers z positif est x positif ;
             // pour le joueur d'en face, c'est l'inverse.
             float targetX = lateral * towardSide;
-            float depth = Mathf.Lerp(config.shotDepthMin, config.shotDepthMax, power);
+            // Frapper fort avec un mauvais timing envoie la balle trop loin.
+            float depth = Mathf.Lerp(config.shotDepthMin, config.shotDepthMax, power)
+                + config.overhitDepth * power * power * clamped * clamped;
 
             float speedFactor = Mathf.Lerp(1f, config.liftSpeedFactor, lift) * Mathf.Lerp(1f, config.sliceSpeedFactor, slice);
             float rpm = lift * config.liftRpmMax - slice * config.sliceRpmMax;

@@ -165,6 +165,9 @@ namespace TennisPhone
         [Tooltip("Écart maximal (s) entre le swing et l'instant idéal pour toucher la balle.")]
         [Min(0.02f)] public float timingWindow = 0.18f;
 
+        [Tooltip("Fenêtre de timing face à la balle la plus rapide, en part de la fenêtre normale. Une frappe appuyée laisse moins de marge à celui qui la reçoit : c'est ce qui fait gagner des points en tapant fort.")]
+        [Range(0.2f, 1f)] public float fastBallWindowFactor = 0.45f;
+
         [Tooltip("Décalage latéral (m) du point visé pour un swing en bord de fenêtre : tôt = croisé, tard = long de ligne. "
             + "Au-delà de la demi-largeur du court (4,1 m), un swing très décalé envoie la balle en faute.")]
         [Min(0f)] public float aimMaxOffset = 4.8f;
@@ -174,13 +177,16 @@ namespace TennisPhone
         [Min(1f)] public float shotSpeedMin = 14f;
 
         [Tooltip("Vitesse de la balle (m/s) pour un swing de puissance 1.")]
-        [Min(1f)] public float shotSpeedMax = 27f;
+        [Min(1f)] public float shotSpeedMax = 30f;
 
         [Tooltip("Distance au filet (m) du point visé pour un swing de puissance 0.")]
         [Min(1f)] public float shotDepthMin = 6.5f;
 
         [Tooltip("Distance au filet (m) du point visé pour un swing de puissance 1.")]
         [Min(1f)] public float shotDepthMax = 10.8f;
+
+        [Tooltip("Risque des frappes appuyées : mètres de profondeur ajoutés pour une frappe à pleine puissance jouée au bord de la fenêtre de timing. Frapper fort demande un bon timing, sinon la balle sort.")]
+        [Min(0f)] public float overhitDepth = 3.5f;
 
         [Tooltip("Marge (m) au-dessus du filet visée pour une frappe à plat.")]
         [Min(0f)] public float shotNetMargin = 0.3f;
@@ -203,10 +209,22 @@ namespace TennisPhone
 
         [Header("Joueur : déplacement automatique")]
         [Tooltip("Vitesse de course (m/s).")]
-        [Min(0.5f)] public float playerMoveSpeed = 5.5f;
+        [Min(0.5f)] public float playerMoveSpeed = 4.2f;
 
         [Tooltip("Distance maximale (m) entre le joueur et la balle pour pouvoir la frapper.")]
-        [Min(0.3f)] public float playerReach = 1.5f;
+        [Min(0.3f)] public float playerReach = 1.2f;
+
+        [Tooltip("Distance (m) maximale entre la balle et le point de frappe idéal pour qu'un geste la touche. Sur une balle rapide, elle resserre la fenêtre de timing : une balle à 20 m/s laisse 2,6 / 20 = 0,13 s d'avance ou de retard.")]
+        [Min(0.3f)] public float swingBallTolerance = 2.6f;
+
+        [Tooltip("Temps (s) que met le personnage d'un joueur à partir vers une balle qui vient d'être frappée.")]
+        [Min(0f)] public float playerReactionDelay = 0.25f;
+
+        [Tooltip("Vitesse de replacement après une frappe, en part de la vitesse de course. Plus elle est basse, plus un joueur déporté laisse de court libre.")]
+        [Range(0.2f, 1f)] public float playerRecoverFactor = 0.55f;
+
+        [Tooltip("Vitesse de course sur un retour de service, en part de la vitesse normale : le relanceur attend la balle, il part plus vite.")]
+        [Range(1f, 2f)] public float returnSpeedFactor = 1.4f;
 
         [Tooltip("Hauteur (m) à laquelle le joueur cherche à frapper la balle après le rebond.")]
         [Min(0.2f)] public float contactHeight = 0.9f;
@@ -311,7 +329,7 @@ namespace TennisPhone
         [Min(5f)] public float serveSpeedMin = 22f;
 
         [Tooltip("Vitesse du service (m/s) pour un swing de puissance 1.")]
-        [Min(5f)] public float serveSpeedMax = 38f;
+        [Min(5f)] public float serveSpeedMax = 35f;
 
         [Tooltip("Marge (m) au-dessus du filet visée au service.")]
         [Min(0f)] public float serveNetMargin = 0.25f;
@@ -343,11 +361,12 @@ namespace TennisPhone
             shotSpeedMin = 14f,
             shotSpeedMax = 18f,
             serveSpeed = 24f,
-            aimErrorDegrees = 12f,
+            aimErrorDegrees = 10f,
             sloppyShotRate = 0.45f,
             settleTime = 0.45f,
             stretchedErrorFactor = 1.5f,
             awayProbability = 0.4f,
+            fastBallMissRate = 0.4f,
         };
 
         public AiLevel aiNormal = new AiLevel
@@ -355,14 +374,15 @@ namespace TennisPhone
             reactionDelay = 0.33f,
             positionError = 0.5f,
             speedMultiplier = 0.85f,
-            shotSpeedMin = 16f,
-            shotSpeedMax = 22f,
+            shotSpeedMin = 17f,
+            shotSpeedMax = 24f,
             serveSpeed = 29f,
-            aimErrorDegrees = 9f,
-            sloppyShotRate = 0.3f,
+            aimErrorDegrees = 7f,
+            sloppyShotRate = 0.25f,
             settleTime = 0.3f,
             stretchedErrorFactor = 1.5f,
             awayProbability = 0.6f,
+            fastBallMissRate = 0.16f,
         };
 
         public AiLevel aiHard = new AiLevel
@@ -373,11 +393,12 @@ namespace TennisPhone
             shotSpeedMin = 19f,
             shotSpeedMax = 26f,
             serveSpeed = 34f,
-            aimErrorDegrees = 6f,
+            aimErrorDegrees = 5f,
             sloppyShotRate = 0.15f,
             settleTime = 0.2f,
             stretchedErrorFactor = 1.5f,
             awayProbability = 0.8f,
+            fastBallMissRate = 0.15f,
         };
 
         public AiLevel GetAiLevel(AiDifficulty difficulty)

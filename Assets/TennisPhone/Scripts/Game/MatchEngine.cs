@@ -25,6 +25,14 @@ namespace TennisPhone
 
         /// <summary>Vrai s'il varie les effets (lift, slice).</summary>
         public bool UseSpin = true;
+
+        /// <summary>
+        /// Part des frappes où il vise le côté libre, en jouant tôt ou tard exprès (0 : jamais).
+        /// </summary>
+        public float AimAway;
+
+        /// <summary>Décalage de timing voulu quand il vise, en part de la fenêtre.</summary>
+        public float AimDepth = 0.4f;
     }
 
     /// <summary>Chiffres d'un camp sur le set en cours.</summary>
@@ -110,7 +118,13 @@ namespace TennisPhone
         internal int LastHitSwingId;
         internal double LastHitTime;
         internal float LastHitTimingNormalized;
+        /// <summary>Instant à partir duquel ce joueur court vers la balle qui vient d'être frappée.</summary>
+        internal double ReactTime;
+
         internal bool BotPlanned;
+
+        /// <summary>Vrai quand le joueur automatique a déjà tenté sa chance sur la balle en cours.</summary>
+        internal bool BotSwung;
         internal float BotOffset;
 
         /// <summary>Signe de sa coordonnée z : -1 pour le camp 0, +1 pour le camp 1.</summary>
@@ -191,6 +205,12 @@ namespace TennisPhone
         Vector3 contactPoint;
         double contactTime;
         Athlete striker;
+
+        /// <summary>Vitesse de la balle à jouer, de 0 (la plus lente) à 1 (la plus rapide).</summary>
+        float contactPressure;
+
+        /// <summary>Fenêtre de timing (s) pour la balle à jouer : plus étroite sur une balle rapide.</summary>
+        float contactWindow;
 
         // --- Événements ---
 
@@ -949,6 +969,13 @@ namespace TennisPhone
             hasContact = PredictContact(receiverTeam, out contactPoint, out double delay);
             contactTime = simTime + delay;
 
+            // Une balle rapide laisse moins de marge à celui qui la reçoit.
+            float launchSpeed = ball.Velocity.magnitude;
+            contactPressure = isServe
+                ? Mathf.InverseLerp(config.serveSpeedMin, config.serveSpeedMax, launchSpeed)
+                : Mathf.InverseLerp(config.shotSpeedMin, config.shotSpeedMax, launchSpeed);
+            contactWindow = config.timingWindow * Mathf.Lerp(1f, config.fastBallWindowFactor, contactPressure);
+
             // Le camp qui vient de frapper se replace.
             foreach (Athlete athlete in teams[hitter.Team])
             {
@@ -996,6 +1023,7 @@ namespace TennisPhone
                 contactPoint.x - striker.HittingSide * config.playerSideOffset,
                 0f,
                 striker.Sign * Mathf.Max(striker.Sign * contactPoint.z + 0.25f, 1.5f));
+            striker.ReactTime = simTime + (isServe ? 0.0 : config.playerReactionDelay);
             striker.Brain.SetPosition(striker.Position);
             striker.Brain.OnIncoming(contactPoint, contactTime, simTime, config.GetAiLevel(Difficulty));
         }
@@ -1094,16 +1122,29 @@ namespace TennisPhone
             AiLevel level = config.GetAiLevel(Difficulty);
             foreach (Athlete athlete in athletes)
             {
+                // Pendant l'échange, on court vers la balle à pleine vitesse mais on se replace moins vite.
+                bool chasing = hasContact && !ballDead && athlete == striker;
+                float pace = phase == Phase.Rally && !chasing ? config.playerRecoverFactor : 1f;
+                if (chasing && isServe)
+                {
+                    pace = config.returnSpeedFactor;
+                }
                 if (athlete.Human)
                 {
-                    // Le placement du joueur est automatique : il ne gère que son geste.
-                    athlete.Position = Vector3.MoveTowards(athlete.Position, athlete.Target, config.playerMoveSpeed * deltaTime);
+                    // Le placement du joueur est automatique : il ne gère que son geste. Il lui faut
+                    // un court instant pour lire la balle avant de partir.
+                    if (simTime >= athlete.ReactTime)
+                    {
+                        athlete.Position = Vector3.MoveTowards(athlete.Position, athlete.Target,
+                            config.playerMoveSpeed * pace * deltaTime);
+                    }
+
                     continue;
                 }
 
                 OpponentAi brain = athlete.Brain;
                 brain.SetPosition(athlete.Position);
-                brain.Move(simTime, deltaTime, athlete.Target, config.playerMoveSpeed, config.playerSideOffset, level);
+                brain.Move(simTime, deltaTime, athlete.Target, config.playerMoveSpeed * pace, config.playerSideOffset, level);
                 athlete.Position = brain.Position;
                 if (brain.IsTracking)
                 {
@@ -1112,12 +1153,24 @@ namespace TennisPhone
             }
         }
 
+        /// <summary>Vrai si ce personnage est assez près du point de frappe pour jouer la balle.</summary>
         bool CanReach(Athlete athlete)
         {
             Vector3 hand = athlete.Position + new Vector3(athlete.HittingSide * config.playerSideOffset, 0f, 0f);
-            float dx = hand.x - ball.Position.x;
-            float dz = hand.z - ball.Position.z;
+            float dx = hand.x - contactPoint.x;
+            float dz = hand.z - contactPoint.z;
             return dx * dx + dz * dz <= config.playerReach * config.playerReach;
+        }
+
+        /// <summary>
+        /// Vrai si la balle est encore assez près du point de frappe : sur une balle rapide, un geste
+        /// trop en avance ou trop en retard la trouve déjà loin.
+        /// </summary>
+        bool BallWithinSwing()
+        {
+            float dx = ball.Position.x - contactPoint.x;
+            float dz = ball.Position.z - contactPoint.z;
+            return dx * dx + dz * dz <= config.swingBallTolerance * config.swingBallTolerance;
         }
 
         // ---------------------------------------------------------------- Gestes des joueurs
@@ -1209,7 +1262,7 @@ namespace TennisPhone
 
             double swingTime = simTime - swing.AgeSeconds;
             float timing = (float)(swingTime - contactTime);
-            if (Mathf.Abs(timing) > config.timingWindow)
+            if (Mathf.Abs(timing) > contactWindow || !BallWithinSwing())
             {
                 Whiff(athlete, swing, timing);
                 return;
@@ -1284,7 +1337,9 @@ namespace TennisPhone
 
         void ApplyHumanShot(Athlete athlete, SwingEvent swing)
         {
-            ShotPlanner.Plan plan = ShotPlanner.Build(swing, athlete.LastHitTimingNormalized, -athlete.Sign, config, athlete.Handedness);
+            float widthScale = court.HalfWidth / Mathf.Max(config.courtWidth * 0.5f, 0.1f);
+            ShotPlanner.Plan plan = ShotPlanner.Build(swing, athlete.LastHitTimingNormalized, -athlete.Sign, config,
+                athlete.Handedness, widthScale);
             ShotSolution solution = ShotSolver.Solve(ball.Position, plan.Target, plan.Speed, plan.SpinRate,
                 plan.NetMargin, ballSettings, court);
             ball.Velocity = solution.Velocity;
@@ -1312,6 +1367,7 @@ namespace TennisPhone
                 {
                     StartToss(athlete, Range(0f, 1f));
                     athlete.BotPlanned = false;
+                    athlete.BotSwung = false;
                     continue;
                 }
 
@@ -1320,6 +1376,13 @@ namespace TennisPhone
                 if (!serving && !rallying)
                 {
                     athlete.BotPlanned = false;
+                    athlete.BotSwung = false;
+                    continue;
+                }
+
+                if (athlete.BotSwung)
+                {
+                    // Un seul geste par balle, comme un joueur : raté, c'est raté.
                     continue;
                 }
 
@@ -1330,6 +1393,22 @@ namespace TennisPhone
                     // Timing le plus souvent bon, parfois franchement décalé, comme un vrai joueur.
                     athlete.BotPlanned = true;
                     athlete.BotOffset = (Range(-1f, 1f) + Range(-1f, 1f)) * 0.5f * bot.TimingSpread * window;
+                    if (!serving && bot.AimAway > 0f && Range(0f, 1f) < bot.AimAway)
+                    {
+                        // Il vise le côté libre : tôt pour croiser, tard pour jouer long de ligne.
+                        // La balle part du côté (en x) « signe du timing × côté où il tient sa raquette ».
+                        float away = 0f;
+                        foreach (Athlete opponent in Opponents(athlete))
+                        {
+                            away -= opponent.Position.x;
+                        }
+
+                        if (Mathf.Abs(away) > 0.3f)
+                        {
+                            float direction = Mathf.Sign(away) * athlete.HittingSide;
+                            athlete.BotOffset = direction * bot.AimDepth * window + athlete.BotOffset * 0.6f;
+                        }
+                    }
                 }
 
                 if (simTime < ideal + athlete.BotOffset)
@@ -1338,6 +1417,7 @@ namespace TennisPhone
                 }
 
                 athlete.BotPlanned = false;
+                athlete.BotSwung = true;
                 bool rightHanded = athlete.Handedness == Handedness.Right;
                 float localSide = athlete.HittingSide * -athlete.Sign;
                 float spin = 0f;
@@ -1380,6 +1460,17 @@ namespace TennisPhone
             }
 
             AiLevel level = config.GetAiLevel(Difficulty);
+            if (Range(0f, 1f) < level.fastBallMissRate * contactPressure * contactPressure)
+            {
+                // Débordé par la vitesse de la balle : il fait le geste et la manque.
+                athlete.SwingTime = simTime;
+                athlete.SwingWasServe = false;
+                athlete.SwingHit = false;
+                athlete.SwingSide = athlete.HittingSide;
+                Whiffed?.Invoke(athlete.Index, string.Empty);
+                return;
+            }
+
             Athlete[] opponents = Opponents(athlete);
             for (int i = 0; i < opponents.Length; i++)
             {

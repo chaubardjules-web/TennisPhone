@@ -55,19 +55,25 @@ MonoBehaviour:
   ballInertiaFactor: 0.55
   netRestitution: 0.1
   timingWindow: 0.18
+  fastBallWindowFactor: 0.45
   aimMaxOffset: 4.8
   shotSpeedMin: 14
-  shotSpeedMax: 27
+  shotSpeedMax: 30
   shotDepthMin: 6.5
   shotDepthMax: 10.8
+  overhitDepth: 3.5
   shotNetMargin: 0.3
   liftRpmMax: 3000
   liftNetMarginBonus: 0.5
   liftSpeedFactor: 0.95
   sliceRpmMax: 2500
   sliceSpeedFactor: 0.85
-  playerMoveSpeed: 5.5
-  playerReach: 1.5
+  playerMoveSpeed: 4.2
+  playerReach: 1.2
+  playerReactionDelay: 0.25
+  playerRecoverFactor: 0.55
+  returnSpeedFactor: 1.4
+  swingBallTolerance: 2.6
   contactHeight: 0.9
   contactMaxDepth: 2
   playerSideOffset: 0.55
@@ -84,7 +90,7 @@ MonoBehaviour:
   serveIdealDelay: 0.9
   serveTimingWindow: 0.4
   serveSpeedMin: 22
-  serveSpeedMax: 38
+  serveSpeedMax: 35
   serveNetMargin: 0.25
   serveDepthMargin: 1
   serveAimSpread: 1.7
@@ -99,23 +105,25 @@ MonoBehaviour:
     shotSpeedMin: 14
     shotSpeedMax: 18
     serveSpeed: 24
-    aimErrorDegrees: 12
+    aimErrorDegrees: 10
     sloppyShotRate: 0.45
     stretchedErrorFactor: 1.5
     settleTime: 0.45
     awayProbability: 0.4
+    fastBallMissRate: 0.4
   aiNormal:
     reactionDelay: 0.33
     positionError: 0.5
     speedMultiplier: 0.85
-    shotSpeedMin: 16
-    shotSpeedMax: 22
+    shotSpeedMin: 17
+    shotSpeedMax: 24
     serveSpeed: 29
-    aimErrorDegrees: 9
-    sloppyShotRate: 0.3
+    aimErrorDegrees: 7
+    sloppyShotRate: 0.25
     stretchedErrorFactor: 1.5
     settleTime: 0.3
     awayProbability: 0.6
+    fastBallMissRate: 0.16
   aiHard:
     reactionDelay: 0.12
     positionError: 0.2
@@ -123,8 +131,9 @@ MonoBehaviour:
     shotSpeedMin: 19
     shotSpeedMax: 26
     serveSpeed: 34
-    aimErrorDegrees: 6
+    aimErrorDegrees: 5
     sloppyShotRate: 0.15
     stretchedErrorFactor: 1.5
     settleTime: 0.2
     awayProbability: 0.8
+    fastBallMissRate: 0.15
