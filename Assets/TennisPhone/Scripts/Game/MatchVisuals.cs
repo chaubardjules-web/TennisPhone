@@ -5,8 +5,12 @@ namespace TennisPhone
 {
     /// <summary>
     /// Tout ce qui se voit du match : court, décor, lumière, personnages, raquettes, balle, ombre,
-    /// traînée, marques de rebond et caméra. Lit l'état de RallyController et s'abonne à ses
-    /// événements ; ne décide de rien.
+    /// traînée, marques de rebond, confettis et caméras. Lit l'état du match (RallyController et
+    /// son MatchEngine) et s'abonne à ses événements ; ne décide de rien.
+    /// Écran entier : une caméra derrière le camp qui joue. Écran scindé : une caméra par camp,
+    /// côte à côte, chacune derrière le sien.
+    /// Les gestes des personnages sont des animations toutes faites, déclenchées par le match :
+    /// ils ne suivent pas l'orientation du téléphone en direct.
     /// </summary>
     [RequireComponent(typeof(RallyController))]
     public sealed class MatchVisuals : MonoBehaviour
@@ -25,6 +29,21 @@ namespace TennisPhone
         const float CrossDuration = 1.2f;
         const float WhiffTrailDuration = 0.3f;
 
+        const float SwingDuration = 0.42f;
+        const float ServeDuration = 0.55f;
+        const float TossPoseDuration = 2.2f;
+        const float CelebrationDuration = 1.7f;
+
+        // Cadrage en écran scindé : chaque moitié est plus haute que large, la caméra monte et s'ouvre.
+        // Vues scindées. En double, la caméra recule pour montrer les deux partenaires ; en duel,
+        // elle se rapproche de son joueur et le suit sur la largeur.
+        const float SplitFieldOfView = 46f;
+        static readonly Vector3 SplitCameraPosition = new Vector3(0f, 5.4f, -23.2f);
+        static readonly Vector3 SplitCameraTarget = new Vector3(0f, 0f, -2.5f);
+        const float DuelFieldOfView = 48f;
+        static readonly Vector3 DuelCameraPosition = new Vector3(0f, 4.7f, -21.2f);
+        static readonly Vector3 DuelCameraTarget = new Vector3(0f, 0.3f, -1f);
+
         [Tooltip("Décor et lumière : stade de jour, ou soir des lampions.")]
         [SerializeField] Ambiance ambiance = Ambiance.Jour;
 
@@ -36,16 +55,35 @@ namespace TennisPhone
         [Tooltip("Matériaux modèles : ils gardent les shaders et leurs variantes dans un build autonome.")]
         [SerializeField] Material[] shaderTemplates;
 
+        /// <summary>Ce qui se voit d'un personnage du match.</summary>
+        sealed class AthleteView
+        {
+            public Athlete Athlete;
+            public CharacterModel Model;
+            public Transform Racket;
+            public Renderer Strings;
+            public TrailRenderer Trail;
+            public Vector3 LastPosition;
+            public bool HasLastPosition;
+            public float WhiffAge = float.MaxValue;
+        }
+
         RallyController rally;
         GameplayConfig config;
-        Camera view;
-        Vector3 cameraHome;
-        float cameraOffset;
+        MatchEngine builtFor;
+        AthleteView[] athletes = new AthleteView[0];
+
+        readonly Camera[] views = new Camera[2];
+        readonly float[] cameraOffsets = new float[2];
+        Vector3 homePosition;
+        Quaternion homeRotation;
+        float homeFieldOfView = 40f;
 
         CourtVisual court;
         DecorVisual decor;
         DecorAnimator decorAnimator;
         HitEffects effects;
+        Confetti confetti;
 
         Transform ballRoot;
         Transform ballVisual;
@@ -62,19 +100,16 @@ namespace TennisPhone
         Transform faultCross;
         float faultCrossAge = float.MaxValue;
 
-        CharacterModel player;
-        CharacterModel opponent;
-        Transform racketVisual;
-        Transform opponentRacket;
-        Renderer playerStrings;
-        Renderer opponentStrings;
-        TrailRenderer racketTrail;
-        float whiffAge = float.MaxValue;
-        Vector3 lastPlayerPosition;
-        Vector3 lastOpponentPosition;
-        bool hasLastPositions;
+        int celebratingTeam = -1;
+        float celebrationStart = -100f;
 
         public Ambiance Ambiance => ambiance;
+
+        /// <summary>Caméra de cette vue (0 ou 1) ; la seconde ne sert qu'en écran scindé.</summary>
+        public Camera View(int index)
+        {
+            return index >= 0 && index < views.Length ? views[index] : null;
+        }
 
         /// <summary>Réglages posés par SceneBuilder quand il crée la scène.</summary>
         public void Configure(Ambiance newAmbiance, Surface newSurface, Light sunLight, Material[] templates)
@@ -89,25 +124,42 @@ namespace TennisPhone
         {
             rally = GetComponent<RallyController>();
             config = GetComponent<RacketInput>().Config;
-            view = Camera.main;
-            if (view != null)
+
+            Camera main = Camera.main;
+            if (main == null)
             {
-                cameraHome = view.transform.position;
+                main = new GameObject("Caméra").AddComponent<Camera>();
+                main.transform.SetPositionAndRotation(new Vector3(0f, 5.2f, -23f),
+                    Quaternion.LookRotation(new Vector3(0f, 0f, -4f) - new Vector3(0f, 5.2f, -23f)));
+                main.fieldOfView = 40f;
             }
 
-            Palette.Surface = surface;
-            Atmosphere.Apply(ambiance, view, sun);
-            Atmosphere.ApplyShadowQuality();
+            homePosition = main.transform.position;
+            homeRotation = main.transform.rotation;
+            homeFieldOfView = main.fieldOfView;
 
-            court = CourtBuilder.Build(config.ToCourt());
-            decor = DecorBuilder.Build(view, ambiance);
+            Palette.Surface = surface;
+            Atmosphere.Apply(ambiance, main, sun);
+            Atmosphere.ApplyShadowQuality();
+            main.farClipPlane = DecorBuilder.SkyDistance + 60f;
+
+            // Seconde caméra, pour l'écran scindé : mêmes réglages, sans écoute du son.
+            var second = new GameObject("Caméra du camp d'en face").AddComponent<Camera>();
+            second.CopyFrom(main);
+            second.enabled = false;
+            views[0] = main;
+            views[1] = second;
+
+            // Le court est toujours tracé avec ses couloirs : le simple se joue entre les lignes intérieures.
+            court = CourtBuilder.Build(config.ToCourt(true));
+            decor = DecorBuilder.Build(ambiance);
             decorAnimator = gameObject.AddComponent<DecorAnimator>();
             decorAnimator.Init(decor);
-            effects = new HitEffects(view, court);
+            effects = new HitEffects(main, court);
+            confetti = new Confetti();
 
             BuildBall();
             BuildMarks();
-            BuildPlayers();
         }
 
         void OnEnable()
@@ -120,6 +172,7 @@ namespace TennisPhone
             rally.TossStarted += OnTossStarted;
             rally.ServePrepared += OnServePrepared;
             rally.PointEnded += OnPointEnded;
+            rally.PauseSkipped += OnPauseSkipped;
         }
 
         void OnDisable()
@@ -132,6 +185,7 @@ namespace TennisPhone
             rally.TossStarted -= OnTossStarted;
             rally.ServePrepared -= OnServePrepared;
             rally.PointEnded -= OnPointEnded;
+            rally.PauseSkipped -= OnPauseSkipped;
         }
 
         // ---------------------------------------------------------------- Construction
@@ -186,22 +240,47 @@ namespace TennisPhone
             faultCross.gameObject.SetActive(false);
         }
 
-        void BuildPlayers()
+        /// <summary>Refait les personnages : un par joueur du match en cours, aux couleurs de son camp.</summary>
+        void BuildAthletes(MatchEngine engine)
         {
-            player = CharacterModel.BuildPlayer(config.handedness);
-            racketVisual = RacketModel.Build(Palette.Framboise, out playerStrings);
-            racketVisual.name = "Raquette du joueur";
-            opponent = CharacterModel.BuildOpponent();
-            opponentRacket = RacketModel.Build(Palette.Prune, out opponentStrings);
-            opponentRacket.name = "Raquette de l'adversaire";
+            foreach (AthleteView old in athletes)
+            {
+                old.Model.Destroy();
+                if (old.Racket != null)
+                {
+                    Destroy(old.Racket.gameObject);
+                }
+            }
 
-            // Traînée grise de la raquette, visible seulement après un swing dans le vide.
-            var head = new GameObject("Traînée du tamis").transform;
-            head.SetParent(racketVisual, false);
-            head.localPosition = new Vector3(0f, 0f, RacketModel.HeadDistance);
-            racketTrail = head.gameObject.AddComponent<TrailRenderer>();
-            SetupTrail(racketTrail, 0.15f, 0.12f);
-            SetTrailColor(racketTrail, Palette.GrisClair, 0.6f);
+            builtFor = engine;
+            athletes = new AthleteView[engine.Athletes.Length];
+            for (int i = 0; i < athletes.Length; i++)
+            {
+                Athlete athlete = engine.Athletes[i];
+                CharacterLook look = CharacterModel.LookFor(athlete.Team, athlete.Seat);
+                var view = new AthleteView
+                {
+                    Athlete = athlete,
+                    Model = CharacterModel.Build("Joueur " + (i + 1), look, athlete.Handedness, athlete.Team == 1),
+                };
+
+                view.Racket = RacketModel.Build(look.Accent, out view.Strings);
+                view.Racket.name = "Raquette " + (i + 1);
+
+                // Traînée grise de la raquette, visible seulement après un geste dans le vide.
+                var head = new GameObject("Traînée du tamis").transform;
+                head.SetParent(view.Racket, false);
+                head.localPosition = new Vector3(0f, 0f, RacketModel.HeadDistance);
+                view.Trail = head.gameObject.AddComponent<TrailRenderer>();
+                SetupTrail(view.Trail, 0.15f, 0.12f);
+                SetTrailColor(view.Trail, Palette.GrisClair, 0.6f);
+                athletes[i] = view;
+            }
+
+            celebratingTeam = -1;
+            ballWasActive = false;
+            bounceMark.gameObject.SetActive(false);
+            faultCross.gameObject.SetActive(false);
         }
 
         static void SetupTrail(TrailRenderer trail, float time, float width)
@@ -228,14 +307,23 @@ namespace TennisPhone
         void OnBallHit(HitInfo hit)
         {
             Color color = Palette.TrailFor(hit.Spin);
-            SetTrailColor(ballTrail, color, 0.7f);
+            SetTrailColor(ballTrail, color, 0.75f);
             faultCross.gameObject.SetActive(false);
 
-            effects.FlashStrings(hit.ByPlayer ? playerStrings : opponentStrings);
-            effects.Impact(hit.Point, color, hit.ByPlayer ? 1f : 0.6f);
-            if (hit.ByPlayer)
+            // Plus la frappe est forte, plus sa trace est large et longue : la puissance se voit.
+            float strength = Mathf.InverseLerp(14f, 46f, hit.Speed);
+            ballTrail.startWidth = Mathf.Lerp(0.1f, 0.3f, strength);
+            ballTrail.time = Mathf.Lerp(0.14f, 0.34f, strength);
+
+            if (hit.Athlete >= 0 && hit.Athlete < athletes.Length)
             {
-                effects.Recoil(hit.Power);
+                effects.FlashStrings(athletes[hit.Athlete].Strings);
+            }
+
+            effects.Impact(hit.Point, color, Mathf.Lerp(0.6f, 1.7f, strength));
+            if (hit.Human)
+            {
+                effects.Recoil(hit.Power, hit.Team);
                 if (hit.Perfect)
                 {
                     effects.Sparks(hit.Point);
@@ -245,7 +333,7 @@ namespace TennisPhone
 
         void OnShotRefined(float spin)
         {
-            SetTrailColor(ballTrail, Palette.TrailFor(spin), 0.7f);
+            SetTrailColor(ballTrail, Palette.TrailFor(spin), 0.75f);
         }
 
         void OnBounced(BounceInfo bounce)
@@ -276,12 +364,15 @@ namespace TennisPhone
             effects.PushNet(position);
         }
 
-        void OnWhiffed(string detail)
+        void OnWhiffed(int athlete, string detail)
         {
-            whiffAge = 0f;
+            if (athlete >= 0 && athlete < athletes.Length)
+            {
+                athletes[athlete].WhiffAge = 0f;
+            }
         }
 
-        void OnTossStarted(bool byPlayer)
+        void OnTossStarted(int athlete)
         {
             deadBlend = 0f;
             ApplyBallColor();
@@ -293,33 +384,86 @@ namespace TennisPhone
             bounceMark.gameObject.SetActive(false);
             faultCross.gameObject.SetActive(false);
             ballTrail.Clear();
+            celebratingTeam = -1;
+            decorAnimator.Calm();
         }
 
         void OnPointEnded(PointInfo point)
         {
-            decorAnimator.Cheer();
-            if (point.Result == ScoreEvent.Set)
+            // Le public réagit plus fort aux gros points : ace, coup gagnant, long échange, jeu, set.
+            float strength = 1f;
+            if (point.Ace || point.Winner)
             {
+                strength = 2f;
+            }
+
+            if (point.RallyShots >= 8)
+            {
+                strength += 0.7f;
+            }
+
+            if (point.Result == ScoreEvent.Game)
+            {
+                strength = Mathf.Max(strength, 2.3f);
+            }
+            else if (point.Result == ScoreEvent.Set)
+            {
+                strength = 3f;
                 decorAnimator.Pulse();
             }
+
+            if (rally.Attract)
+            {
+                strength = Mathf.Min(strength, 1f);
+            }
+
+            decorAnimator.Cheer(strength);
+            celebratingTeam = point.WinnerTeam;
+            celebrationStart = Time.time;
+
+            if (point.Result != ScoreEvent.Point && !rally.Attract)
+            {
+                // Jeu ou set gagné : des confettis tombent sur le camp du vainqueur.
+                float z = (point.WinnerTeam == 0 ? -1f : 1f) * 7f;
+                confetti.Burst(new Vector3(0f, 6.5f, z), point.Result == ScoreEvent.Set ? 1f : 0.5f);
+            }
+        }
+
+        void OnPauseSkipped()
+        {
+            celebratingTeam = -1;
+            decorAnimator.Calm();
+            confetti.Stop();
         }
 
         // ---------------------------------------------------------------- Chaque image
 
         void LateUpdate()
         {
+            MatchEngine engine = rally.Engine;
+            if (engine == null)
+            {
+                return;
+            }
+
+            if (engine != builtFor)
+            {
+                BuildAthletes(engine);
+            }
+
             float deltaTime = Mathf.Max(Time.deltaTime, 1e-4f);
-            UpdateBall(deltaTime);
+            UpdateBall(engine, deltaTime);
             UpdateMarks(deltaTime);
-            UpdatePlayers(deltaTime);
+            UpdateAthletes(engine, deltaTime);
             effects.Update(deltaTime);
-            UpdateCamera(deltaTime);
+            confetti.Update(deltaTime);
+            UpdateCameras(engine, deltaTime);
         }
 
-        void UpdateBall(float deltaTime)
+        void UpdateBall(MatchEngine engine, float deltaTime)
         {
-            BallState ball = rally.Ball;
-            bool active = rally.BallActive;
+            BallState ball = engine.Ball;
+            bool active = engine.BallActive;
             ballRoot.gameObject.SetActive(active);
             ballShadow.gameObject.SetActive(active);
             if (!active)
@@ -342,7 +486,7 @@ namespace TennisPhone
                 ballVisual.Rotate(ball.Spin / spinRate, spinRate * Mathf.Rad2Deg * BallSpinScale * deltaTime, Space.World);
             }
 
-            bool dead = rally.BallDead;
+            bool dead = engine.BallDead;
             ballTrail.emitting = !dead && ball.Velocity.magnitude > TrailMinSpeed;
 
             // Balle morte : elle ternit et s'éteint.
@@ -391,50 +535,195 @@ namespace TennisPhone
             }
         }
 
-        void UpdatePlayers(float deltaTime)
+        void UpdateAthletes(MatchEngine engine, float deltaTime)
         {
-            Vector3 playerPosition = rally.PlayerPosition;
-            Vector3 opponentPosition = rally.OpponentPosition;
-            if (!hasLastPositions)
+            float celebration = celebratingTeam >= 0 ? Time.time - celebrationStart : float.MaxValue;
+            if (celebration > CelebrationDuration)
             {
-                lastPlayerPosition = playerPosition;
-                lastOpponentPosition = opponentPosition;
-                hasLastPositions = true;
+                celebratingTeam = -1;
             }
 
-            player.Move(playerPosition, (playerPosition - lastPlayerPosition) / deltaTime, deltaTime);
-            opponent.Move(opponentPosition, (opponentPosition - lastOpponentPosition) / deltaTime, deltaTime);
-            lastPlayerPosition = playerPosition;
-            lastOpponentPosition = opponentPosition;
+            foreach (AthleteView view in athletes)
+            {
+                Athlete athlete = view.Athlete;
+                Vector3 position = athlete.Position;
+                if (!view.HasLastPosition)
+                {
+                    view.LastPosition = position;
+                    view.HasLastPosition = true;
+                }
 
-            // La raquette est tenue du côté où la balle arrive, à hauteur de hanche ; le bras la suit.
-            Vector3 hand = playerPosition + new Vector3(rally.HittingSide * 0.35f, 0.95f, 0.15f);
-            racketVisual.SetPositionAndRotation(hand, rally.RacketRotation);
-            player.Pose(hand);
+                // Le camp qui vient de marquer saute de joie, le bras levé.
+                bool happy = athlete.Team == celebratingTeam;
+                float fade = happy ? Mathf.Clamp01((CelebrationDuration - celebration) * 3f) : 0f;
+                float hop = happy ? 0.24f * fade * Mathf.Abs(Mathf.Sin(celebration * 8f + athlete.Index)) : 0f;
 
-            whiffAge += deltaTime;
-            racketTrail.emitting = whiffAge < WhiffTrailDuration;
+                view.Model.Move(position, (position - view.LastPosition) / deltaTime, deltaTime, hop);
+                view.LastPosition = position;
 
-            // L'adversaire regarde vers le joueur ; sa raquette balaie brièvement quand il frappe.
-            float opponentSide = rally.OpponentHittingSide;
-            float swingProgress = Mathf.Clamp01((Time.unscaledTime - rally.OpponentSwingTime) / 0.3f);
-            float sweep = Mathf.Lerp(-70f, 70f, Mathf.SmoothStep(0f, 1f, swingProgress)) * -opponentSide;
-            Vector3 opponentHand = opponentPosition + new Vector3(opponentSide * 0.35f, 0.95f, -0.15f);
-            opponentRacket.SetPositionAndRotation(opponentHand,
-                Quaternion.Euler(0f, 180f + (swingProgress < 1f ? sweep : 0f), 0f) * Quaternion.Euler(-55f, 0f, 0f));
-            opponent.Pose(opponentHand);
+                PoseRacket(engine, athlete, position + Vector3.up * hop, fade, out Vector3 hand, out Quaternion rotation,
+                    out float freeLift);
+                view.Racket.SetPositionAndRotation(hand, rotation);
+                view.Model.Pose(hand, freeLift);
+
+                view.WhiffAge += deltaTime;
+                view.Trail.emitting = view.WhiffAge < WhiffTrailDuration;
+            }
         }
 
-        /// <summary>La caméra accompagne un peu le joueur sur la largeur, et recule à peine à l'impact.</summary>
-        void UpdateCamera(float deltaTime)
+        /// <summary>
+        /// Position de la main et orientation de la raquette d'un personnage : attente, lancer du
+        /// service, service, coup droit ou revers, joie. Tout est calculé d'après l'heure du match.
+        /// </summary>
+        static void PoseRacket(MatchEngine engine, Athlete athlete, Vector3 feet, float joy, out Vector3 hand,
+            out Quaternion rotation, out float freeLift)
         {
-            if (view == null)
+            // Sens dans lequel il regarde, le long du court.
+            float facing = -athlete.Sign;
+            float baseYaw = facing > 0f ? 0f : 180f;
+            float side = athlete.HittingSide;
+
+            // Attente : raquette devant soi, tête relevée, du côté où la balle arrive.
+            Vector3 offset = new Vector3(side * 0.35f, 0.95f, 0.15f * facing);
+            float yaw = YawFor(facing, side * 18f);
+            float pitch = -50f;
+            freeLift = 0f;
+
+            double now = engine.SimTime;
+            float sinceSwing = (float)(now - athlete.SwingTime);
+            float sinceToss = (float)(now - athlete.TossTime);
+            float duration = athlete.SwingWasServe ? ServeDuration : SwingDuration;
+
+            if (sinceSwing >= 0f && sinceSwing < duration)
             {
-                return;
+                float t = sinceSwing / duration;
+
+                // Le geste part vite et finit en accompagnement, puis revient à l'attente.
+                float stroke = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.55f));
+                float back = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.7f, 1f, t));
+                Vector3 swingOffset;
+                float swingYaw;
+                float swingPitch;
+                if (athlete.SwingWasServe)
+                {
+                    // Service : la raquette passe derrière la tête, frappe au plus haut, puis descend.
+                    swingOffset = new Vector3(side * Mathf.Lerp(0.3f, 0.1f, stroke), Mathf.Lerp(1.5f, 1.05f, stroke * stroke),
+                        facing * Mathf.Lerp(-0.05f, 0.45f, stroke));
+                    if (stroke < 0.45f)
+                    {
+                        swingOffset.y = Mathf.Lerp(1.5f, 1.8f, stroke / 0.45f);
+                    }
+
+                    swingYaw = YawFor(facing, 0f);
+                    swingPitch = stroke < 0.45f
+                        ? Mathf.Lerp(-150f, -78f, stroke / 0.45f)
+                        : Mathf.Lerp(-78f, 40f, (stroke - 0.45f) / 0.55f);
+                }
+                else
+                {
+                    // Coup droit ou revers : la raquette part de l'arrière, du côté de la balle, et traverse.
+                    float swingSide = athlete.SwingSide;
+                    swingOffset = new Vector3(swingSide * Mathf.Lerp(0.5f, 0.02f, stroke), Mathf.Lerp(0.82f, 1.28f, stroke),
+                        facing * Mathf.Lerp(-0.15f, 0.42f, stroke));
+                    swingYaw = YawFor(facing, swingSide * Mathf.Lerp(125f, -80f, stroke));
+                    swingPitch = Mathf.Lerp(-12f, -72f, stroke);
+                }
+
+                offset = Vector3.Lerp(swingOffset, offset, back);
+                yaw = Mathf.LerpAngle(swingYaw, yaw, back);
+                pitch = Mathf.Lerp(swingPitch, pitch, back);
+            }
+            else if (sinceToss >= 0f && sinceToss < TossPoseDuration && athlete.SwingTime < athlete.TossTime)
+            {
+                // Balle lancée, pas encore frappée : bras libre levé, raquette armée derrière la tête.
+                float arm = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(sinceToss / 0.3f));
+                offset = Vector3.Lerp(offset, new Vector3(side * 0.3f, 1.5f, -0.05f * facing), arm);
+                pitch = Mathf.Lerp(pitch, -150f, arm);
+                yaw = YawFor(facing, 0f);
+                freeLift = arm;
+            }
+            else if (joy > 0f)
+            {
+                // Joie : raquette et bras libre levés.
+                offset = Vector3.Lerp(offset, new Vector3(side * 0.42f, 1.55f, 0.05f * facing), joy);
+                pitch = Mathf.Lerp(pitch, -88f, joy);
+                freeLift = joy;
             }
 
-            cameraOffset = Mathf.Lerp(cameraOffset, rally.PlayerPosition.x * 0.45f, 1f - Mathf.Exp(-4f * deltaTime));
-            view.transform.position = cameraHome + new Vector3(cameraOffset, 0f, 0f) + effects.CameraOffset;
+            hand = feet + offset;
+            rotation = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(pitch, 0f, 0f);
+        }
+
+        /// <summary>Angle autour de la verticale d'une raquette, donné pour un joueur qui regarde vers +z.</summary>
+        static float YawFor(float facing, float yaw)
+        {
+            return facing > 0f ? yaw : 180f - yaw;
+        }
+
+        /// <summary>
+        /// Une caméra par vue. Chacune se tient derrière son camp, accompagne un peu ses joueurs
+        /// sur la largeur, et recule à peine quand ils frappent fort.
+        /// </summary>
+        void UpdateCameras(MatchEngine engine, float deltaTime)
+        {
+            bool split = rally.ViewCount == 2;
+            views[1].enabled = split;
+            views[0].rect = split ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
+            views[1].rect = new Rect(0.5f, 0f, 0.5f, 1f);
+
+            for (int i = 0; i < (split ? 2 : 1); i++)
+            {
+                int team = rally.ViewTeam(i);
+                float mirror = team == 0 ? 1f : -1f;
+
+                // Le camp d'en face voit le court depuis l'autre bout : même cadrage, retourné.
+                Vector3 position;
+                Quaternion rotation;
+                bool close = split && engine.Mode != MatchMode.Doubles;
+                if (close)
+                {
+                    position = DuelCameraPosition;
+                    rotation = Quaternion.LookRotation(DuelCameraTarget - DuelCameraPosition);
+                }
+                else if (split)
+                {
+                    position = SplitCameraPosition;
+                    rotation = Quaternion.LookRotation(SplitCameraTarget - SplitCameraPosition);
+                }
+                else
+                {
+                    position = homePosition;
+                    rotation = homeRotation;
+                }
+
+                if (mirror < 0f)
+                {
+                    position = new Vector3(-position.x, position.y, -position.z);
+                    rotation = Quaternion.Euler(0f, 180f, 0f) * rotation;
+                }
+
+                float follow = 0f;
+                Athlete[] members = engine.Team(team);
+                foreach (Athlete athlete in members)
+                {
+                    follow += athlete.Position.x / members.Length;
+                }
+
+                // Une demi-vue est étroite : la caméra suit ses joueurs de plus près.
+                float target = follow * (close ? 0.75f : (split ? 0.5f : 0.45f));
+                if (rally.Attract)
+                {
+                    // Derrière l'accueil, la caméra se promène doucement.
+                    target = 2.4f * Mathf.Sin(Time.unscaledTime * 0.22f);
+                }
+
+                cameraOffsets[i] = Mathf.Lerp(cameraOffsets[i], target, 1f - Mathf.Exp(-4f * deltaTime));
+                Camera view = views[i];
+                view.fieldOfView = close ? DuelFieldOfView : (split ? SplitFieldOfView : homeFieldOfView);
+                view.transform.SetPositionAndRotation(
+                    position + new Vector3(cameraOffsets[i], 0f, 0f) - (rotation * Vector3.forward) * effects.RecoilOf(team),
+                    rotation);
+            }
         }
     }
 }

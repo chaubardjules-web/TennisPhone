@@ -73,8 +73,13 @@ namespace TennisPhone
             float halfLength = court.HalfLength;
             float halfWidth = court.HalfWidth;
 
+            // Largeur du simple : c'est elle qui borne les carrés de service. Si le court est
+            // plus large (double), les couloirs sont tracés de chaque côté.
+            float singlesHalf = court.ServiceHalfWidth > 0f ? Mathf.Min(court.ServiceHalfWidth, halfWidth) : halfWidth;
+            bool alleys = halfWidth - singlesHalf > 0.2f;
+
             Box(root, "Abords", new Vector3(0f, -0.05f, 0f),
-                new Vector3(halfWidth * 2f + 14f, 0.1f, halfLength * 2f + 22f), Palette.Brique);
+                new Vector3(halfWidth * 2f + 12f, 0.1f, halfLength * 2f + 24f), Palette.Brique);
 
             // Surface de jeu, en bandes alternées pour donner du relief à la profondeur.
             const int stripes = 12;
@@ -87,15 +92,21 @@ namespace TennisPhone
             }
 
             // Lignes : fond, côtés, service, centre.
-            Line(visual, "Ligne de fond (joueur)", 0f, -halfLength + BaselineWidth * 0.5f, halfWidth * 2f, BaselineWidth);
-            Line(visual, "Ligne de fond (adversaire)", 0f, halfLength - BaselineWidth * 0.5f, halfWidth * 2f, BaselineWidth);
-            Line(visual, "Ligne de côté gauche", -halfWidth + LineWidth * 0.5f, 0f, LineWidth, halfLength * 2f);
-            Line(visual, "Ligne de côté droite", halfWidth - LineWidth * 0.5f, 0f, LineWidth, halfLength * 2f);
-            Line(visual, "Ligne de service (joueur)", 0f, -court.ServiceLine, halfWidth * 2f, LineWidth);
-            Line(visual, "Ligne de service (adversaire)", 0f, court.ServiceLine, halfWidth * 2f, LineWidth);
+            Line(visual, "Ligne de fond (camp 0)", 0f, -halfLength + BaselineWidth * 0.5f, halfWidth * 2f, BaselineWidth);
+            Line(visual, "Ligne de fond (camp 1)", 0f, halfLength - BaselineWidth * 0.5f, halfWidth * 2f, BaselineWidth);
+            Line(visual, "Ligne de côté gauche", -singlesHalf + LineWidth * 0.5f, 0f, LineWidth, halfLength * 2f);
+            Line(visual, "Ligne de côté droite", singlesHalf - LineWidth * 0.5f, 0f, LineWidth, halfLength * 2f);
+            if (alleys)
+            {
+                Line(visual, "Ligne de couloir gauche", -halfWidth + LineWidth * 0.5f, 0f, LineWidth, halfLength * 2f);
+                Line(visual, "Ligne de couloir droite", halfWidth - LineWidth * 0.5f, 0f, LineWidth, halfLength * 2f);
+            }
+
+            Line(visual, "Ligne de service (camp 0)", 0f, -court.ServiceLine, singlesHalf * 2f, LineWidth);
+            Line(visual, "Ligne de service (camp 1)", 0f, court.ServiceLine, singlesHalf * 2f, LineWidth);
             Line(visual, "Ligne centrale", 0f, 0f, LineWidth, court.ServiceLine * 2f);
-            Line(visual, "Marque centrale (joueur)", 0f, -halfLength + 0.15f, LineWidth, 0.3f);
-            Line(visual, "Marque centrale (adversaire)", 0f, halfLength - 0.15f, LineWidth, 0.3f);
+            Line(visual, "Marque centrale (camp 0)", 0f, -halfLength + 0.15f, LineWidth, 0.3f);
+            Line(visual, "Marque centrale (camp 1)", 0f, halfLength - 0.15f, LineWidth, 0.3f);
 
             BuildNet(visual, court);
             return visual;

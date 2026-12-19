@@ -5,8 +5,14 @@ namespace TennisPhone
     /// <summary>Une frappe qui a touché la balle.</summary>
     public struct HitInfo
     {
-        /// <summary>Vrai pour une frappe du joueur, faux pour l'adversaire.</summary>
-        public bool ByPlayer;
+        /// <summary>Numéro du personnage qui a frappé.</summary>
+        public int Athlete;
+
+        /// <summary>Camp du frappeur : 0 (z négatif) ou 1 (z positif).</summary>
+        public int Team;
+
+        /// <summary>Vrai pour une frappe d'un joueur, faux pour une frappe de l'ordinateur.</summary>
+        public bool Human;
 
         public bool IsServe;
 
@@ -22,7 +28,7 @@ namespace TennisPhone
         /// <summary>Position de la balle au moment de la frappe.</summary>
         public Vector3 Point;
 
-        /// <summary>Vrai si le swing du joueur est tombé à moins de 25 ms de l'instant idéal.</summary>
+        /// <summary>Vrai si le geste du joueur est tombé à moins de 25 ms de l'instant idéal.</summary>
         public bool Perfect;
     }
 
@@ -45,8 +51,8 @@ namespace TennisPhone
 
         public bool IsServe;
 
-        /// <summary>Vrai si la balle venait du joueur.</summary>
-        public bool ByPlayer;
+        /// <summary>Camp qui a frappé cette balle.</summary>
+        public int Team;
     }
 
     /// <summary>Pourquoi un point s'est terminé.</summary>
@@ -62,12 +68,25 @@ namespace TennisPhone
     /// <summary>La fin d'un point.</summary>
     public struct PointInfo
     {
-        public bool WonByPlayer;
+        /// <summary>Camp qui gagne le point : 0 ou 1.</summary>
+        public int WinnerTeam;
 
         /// <summary>Ce que le point conclut : un point, un jeu ou le set.</summary>
         public ScoreEvent Result;
 
         public PointReason Reason;
+
+        /// <summary>Nombre de frappes de l'échange.</summary>
+        public int RallyShots;
+
+        /// <summary>Vrai pour un service que le relanceur n'a pas touché.</summary>
+        public bool Ace;
+
+        /// <summary>Vrai pour un coup gagnant : une balle bonne que l'adversaire n'a pas touchée.</summary>
+        public bool Winner;
+
+        /// <summary>Camp qui servait ce point.</summary>
+        public int ServerTeam;
     }
 
     /// <summary>Ton d'une annonce : il choisit sa couleur.</summary>
@@ -76,7 +95,7 @@ namespace TennisPhone
         /// <summary>Information : panneau sombre.</summary>
         Neutral,
 
-        /// <summary>Point pour le joueur.</summary>
+        /// <summary>Beau point (ace, coup gagnant).</summary>
         Good,
 
         /// <summary>Faute, balle dehors, filet.</summary>
@@ -99,7 +118,7 @@ namespace TennisPhone
         /// <summary>Durée d'affichage, en secondes.</summary>
         public float Duration;
 
-        /// <summary>Camp nommé par le sous-titre : 0 pour le joueur, 1 pour l'adversaire, -1 sinon.</summary>
+        /// <summary>Camp concerné par l'annonce : 0 ou 1, -1 si elle vaut pour tous.</summary>
         public int Side;
 
         /// <summary>Vrai si l'annonce reste affichée jusqu'à la suivante (fin du set).</summary>

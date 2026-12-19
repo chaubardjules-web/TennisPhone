@@ -18,21 +18,41 @@ namespace TennisPhone
     /// Serveur local du jeu, sans dépendance externe :
     /// - en HTTPS : la page manette et le WebSocket qui reçoit les capteurs ;
     /// - en HTTP simple : la page d'installation du certificat sur le téléphone.
-    /// Tout tourne sur des threads d'arrière-plan. Le jeu lit les files Samples et Messages
-    /// depuis le thread principal.
+    /// Tout tourne sur des threads d'arrière-plan. Le jeu lit les files Samples, Commands et
+    /// Messages depuis le thread principal.
+    /// Jusqu'à quatre téléphones jouent en même temps : chacun reçoit une place (0 à 3), dans
+    /// l'ordre d'arrivée. Un téléphone qui se reconnecte retrouve sa place.
     /// </summary>
     public sealed class PhoneServer : IDisposable
     {
-        const int MaxQueuedSamples = 600;
+        /// <summary>Nombre de téléphones qui peuvent jouer en même temps.</summary>
+        public const int MaxSlots = 4;
+
+        const int MaxQueuedSamples = 2400;
+        const double SlotRetryMs = 1000.0;
         const int MaxRequestHeadBytes = 8192;
         const int RequestTimeoutMs = 10000;
         const int WebSocketTimeoutMs = 15000;
 
-        public readonly ConcurrentQueue<SensorSample> Samples = new ConcurrentQueue<SensorSample>();
+        /// <summary>Une mesure des capteurs et la place du téléphone qui l'envoie.</summary>
+        public struct SlotSample
+        {
+            public int Slot;
+            public SensorSample Sample;
+        }
+
+        /// <summary>Un bouton de la page manette et la place du téléphone qui l'a utilisé.</summary>
+        public struct SlotCommand
+        {
+            public int Slot;
+            public string Text;
+        }
+
+        public readonly ConcurrentQueue<SlotSample> Samples = new ConcurrentQueue<SlotSample>();
         public readonly ConcurrentQueue<string> Messages = new ConcurrentQueue<string>();
 
-        /// <summary>Boutons utilisés sur la page manette (« toss », « pause »…), à lire depuis le thread principal.</summary>
-        public readonly ConcurrentQueue<string> Commands = new ConcurrentQueue<string>();
+        /// <summary>Boutons utilisés sur les pages manette (« toss », « pause »…), à lire depuis le thread principal.</summary>
+        public readonly ConcurrentQueue<SlotCommand> Commands = new ConcurrentQueue<SlotCommand>();
 
         readonly int httpsPort;
         readonly int httpPort;
@@ -46,10 +66,12 @@ namespace TennisPhone
 
         TcpListener httpsListener;
         TcpListener httpListener;
-        volatile Client activeClient;
+        // Place par place : le téléphone qui l'occupe, et l'identifiant du dernier qui l'a occupée.
+        readonly Client[] slots = new Client[MaxSlots];
+        readonly string[] slotIds = new string[MaxSlots];
+        readonly float[] roundTripMs = { -1f, -1f, -1f, -1f };
+        readonly float[] clockOffsetMs = new float[MaxSlots];
         volatile bool running;
-        volatile float roundTripMs = -1f;
-        volatile float clockOffsetMs;
         long totalSamples;
         long tlsFailures;
 
@@ -58,6 +80,12 @@ namespace TennisPhone
             public TcpClient Tcp;
             public Stream Stream;
             public readonly object SendLock = new object();
+
+            /// <summary>Place du téléphone (0 à 3), ou -1 s'il n'en a pas.</summary>
+            public volatile int Slot = -1;
+
+            public string Id = string.Empty;
+            public double LastSlotTry = -1e9;
         }
 
         public PhoneServer(int httpsPort, int httpPort, X509Certificate2 certificate,
@@ -84,11 +112,37 @@ namespace TennisPhone
             }
         }
 
-        /// <summary>Aller-retour réseau mesuré par le téléphone, en millisecondes (-1 si inconnu).</summary>
-        public float RoundTripMs => roundTripMs;
+        /// <summary>Aller-retour réseau mesuré par le premier téléphone, en millisecondes (-1 si inconnu).</summary>
+        public float RoundTripMs => RoundTripOf(0);
 
-        /// <summary>Écart « horloge serveur moins horloge téléphone », estimé par le téléphone.</summary>
-        public float ClockOffsetMs => clockOffsetMs;
+        /// <summary>Écart « horloge serveur moins horloge téléphone », estimé par le premier téléphone.</summary>
+        public float ClockOffsetMs => ClockOffsetOf(0);
+
+        /// <summary>Aller-retour réseau mesuré par le téléphone de cette place, en millisecondes (-1 si inconnu).</summary>
+        public float RoundTripOf(int slot)
+        {
+            return slot >= 0 && slot < MaxSlots ? Volatile.Read(ref roundTripMs[slot]) : -1f;
+        }
+
+        /// <summary>Écart « horloge serveur moins horloge téléphone » du téléphone de cette place.</summary>
+        public float ClockOffsetOf(int slot)
+        {
+            return slot >= 0 && slot < MaxSlots ? Volatile.Read(ref clockOffsetMs[slot]) : 0f;
+        }
+
+        /// <summary>Vrai si un téléphone occupe cette place.</summary>
+        public bool IsSlotConnected(int slot)
+        {
+            if (slot < 0 || slot >= MaxSlots)
+            {
+                return false;
+            }
+
+            lock (clientsLock)
+            {
+                return slots[slot] != null;
+            }
+        }
 
         public long TotalSamples => Interlocked.Read(ref totalSamples);
 
@@ -151,6 +205,101 @@ namespace TennisPhone
             {
                 TrySend(client, text);
             }
+        }
+
+        /// <summary>Envoie une ligne de texte au téléphone de cette place.</summary>
+        public void SendTo(int slot, string text)
+        {
+            if (slot < 0 || slot >= MaxSlots)
+            {
+                return;
+            }
+
+            Client client;
+            lock (clientsLock)
+            {
+                client = slots[slot];
+            }
+
+            if (client != null)
+            {
+                TrySend(client, text);
+            }
+        }
+
+        /// <summary>
+        /// Donne une place à ce téléphone : celle qu'il avait s'il se reconnecte, sinon la première libre.
+        /// Renvoie -1 si les quatre places sont prises.
+        /// </summary>
+        int AssignSlot(Client client, string id)
+        {
+            Client replaced = null;
+            int slot = -1;
+            lock (clientsLock)
+            {
+                if (!clients.Contains(client))
+                {
+                    return -1;
+                }
+
+                client.Id = id ?? string.Empty;
+                if (client.Slot >= 0)
+                {
+                    if (client.Id.Length > 0)
+                    {
+                        slotIds[client.Slot] = client.Id;
+                    }
+
+                    return client.Slot;
+                }
+
+                // Le même téléphone revient (page rechargée, coupure du Wi-Fi) : il reprend sa place.
+                if (client.Id.Length > 0)
+                {
+                    for (int i = 0; i < MaxSlots && slot < 0; i++)
+                    {
+                        if (slotIds[i] == client.Id)
+                        {
+                            slot = i;
+                            replaced = slots[i];
+                        }
+                    }
+                }
+
+                // Sinon la première place jamais occupée, puis la première place libre.
+                for (int i = 0; i < MaxSlots && slot < 0; i++)
+                {
+                    if (slots[i] == null && slotIds[i] == null)
+                    {
+                        slot = i;
+                    }
+                }
+
+                for (int i = 0; i < MaxSlots && slot < 0; i++)
+                {
+                    if (slots[i] == null)
+                    {
+                        slot = i;
+                    }
+                }
+
+                if (slot < 0)
+                {
+                    return -1;
+                }
+
+                if (replaced != null)
+                {
+                    replaced.Slot = -1;
+                }
+
+                slots[slot] = client;
+                slotIds[slot] = client.Id;
+                client.Slot = slot;
+                Volatile.Write(ref roundTripMs[slot], -1f);
+            }
+
+            return slot;
         }
 
         static TcpListener CreateListener(int port)
@@ -339,9 +488,7 @@ namespace TennisPhone
             var client = new Client { Tcp = tcp, Stream = stream };
             lock (clientsLock)
             {
-                // Le dernier téléphone connecté devient la raquette ; les autres sont ignorés.
                 clients.Add(client);
-                activeClient = client;
             }
 
             try
@@ -369,15 +516,17 @@ namespace TennisPhone
                 lock (clientsLock)
                 {
                     removed = clients.Remove(client);
-                    if (activeClient == client)
+                    int slot = client.Slot;
+                    if (slot >= 0 && slots[slot] == client)
                     {
-                        activeClient = clients.Count > 0 ? clients[clients.Count - 1] : null;
+                        // La place reste réservée à son identifiant : il la retrouvera en revenant.
+                        slots[slot] = null;
                     }
                 }
 
                 if (removed && running)
                 {
-                    Messages.Enqueue("Téléphone déconnecté.");
+                    Messages.Enqueue("Téléphone déconnecté" + (client.Slot >= 0 ? " (joueur " + (client.Slot + 1) + ")." : "."));
                 }
             }
         }
@@ -386,12 +535,13 @@ namespace TennisPhone
         {
             if (text.StartsWith(SensorSample.Prefix))
             {
-                if (client == activeClient && SensorSample.TryParse(text, NowMs, out SensorSample sample))
+                int slot = SlotOf(client);
+                if (slot >= 0 && SensorSample.TryParse(text, NowMs, out SensorSample sample))
                 {
                     Interlocked.Increment(ref totalSamples);
                     if (Samples.Count < MaxQueuedSamples)
                     {
-                        Samples.Enqueue(sample);
+                        Samples.Enqueue(new SlotSample { Slot = slot, Sample = sample });
                     }
                 }
             }
@@ -404,26 +554,66 @@ namespace TennisPhone
             else if (text.StartsWith("s,"))
             {
                 string[] parts = text.Split(',');
-                if (client == activeClient && parts.Length >= 3
+                int slot = client.Slot;
+                if (slot >= 0 && parts.Length >= 3
                     && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float rtt)
                     && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float offset))
                 {
-                    roundTripMs = rtt;
-                    clockOffsetMs = offset;
+                    Volatile.Write(ref roundTripMs[slot], rtt);
+                    Volatile.Write(ref clockOffsetMs[slot], offset);
                 }
             }
             else if (text.StartsWith("b,"))
             {
                 // Bouton de la page manette.
-                if (client == activeClient && text.Length <= 34)
+                int slot = SlotOf(client);
+                if (slot >= 0 && text.Length <= 34)
                 {
-                    Commands.Enqueue(text.Substring(2));
+                    Commands.Enqueue(new SlotCommand { Slot = slot, Text = text.Substring(2) });
                 }
+            }
+            else if (text.StartsWith("j,"))
+            {
+                // Arrivée d'un téléphone : son identifiant lui rend sa place s'il en avait une.
+                string id = text.Length <= 66 ? text.Substring(2) : text.Substring(2, 64);
+                int slot = AssignSlot(client, id);
+                TrySend(client, "a," + slot.ToString(CultureInfo.InvariantCulture));
+                Messages.Enqueue(slot >= 0
+                    ? "Téléphone connecté : joueur " + (slot + 1) + "."
+                    : "Téléphone refusé : les " + MaxSlots + " places sont prises.");
             }
             else if (text.StartsWith("h,"))
             {
-                Messages.Enqueue("Téléphone connecté : " + text.Substring(2));
+                Messages.Enqueue("Téléphone : " + text.Substring(2));
             }
+        }
+
+        /// <summary>
+        /// Place de ce téléphone. Une page qui ne s'est pas annoncée (ancienne version, outil de test)
+        /// en reçoit une à sa première mesure ; si tout est pris, on réessaie une fois par seconde.
+        /// </summary>
+        int SlotOf(Client client)
+        {
+            int slot = client.Slot;
+            if (slot >= 0)
+            {
+                return slot;
+            }
+
+            double now = NowMs;
+            if (now - client.LastSlotTry < SlotRetryMs)
+            {
+                return -1;
+            }
+
+            client.LastSlotTry = now;
+            slot = AssignSlot(client, client.Id);
+            if (slot >= 0)
+            {
+                TrySend(client, "a," + slot.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return slot;
         }
 
         void TrySend(Client client, string text)

@@ -27,7 +27,7 @@ namespace TennisPhone
 
         void OnGUI()
         {
-            if (tracker == null || rally.Score == null || !rally.WebcamMovement)
+            if (tracker == null || !rally.Config.webcamMovement || rally.Screen != GameScreen.Match)
             {
                 return;
             }
@@ -64,7 +64,7 @@ namespace TennisPhone
                 }
                 else
                 {
-                    caption = rally.AutoSwing ? "Démonstration : placement automatique" : "Tes pas déplacent le joueur";
+                    caption = rally.Demo ? "Démonstration : placement automatique" : "Tes pas déplacent le joueur";
                 }
             }
 

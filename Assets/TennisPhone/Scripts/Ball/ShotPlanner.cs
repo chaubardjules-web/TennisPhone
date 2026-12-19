@@ -24,6 +24,12 @@ namespace TennisPhone
         /// <param name="towardSide">Côté visé : +1 pour envoyer la balle vers z positif, -1 vers z négatif.</param>
         public static Plan Build(SwingEvent swing, float timing, int towardSide, GameplayConfig config)
         {
+            return Build(swing, timing, towardSide, config, config.handedness);
+        }
+
+        /// <param name="handedness">Main qui tient la raquette de ce joueur.</param>
+        public static Plan Build(SwingEvent swing, float timing, int towardSide, GameplayConfig config, Handedness handedness)
+        {
             float power = Mathf.Clamp01(swing.Power);
             float lift = Mathf.Clamp01(swing.Spin);
             float slice = Mathf.Clamp01(-swing.Spin);
@@ -31,7 +37,7 @@ namespace TennisPhone
             // Tôt : la balle part du côté opposé à la raquette (croisé).
             // Tard : elle part du côté de la raquette (long de ligne).
             float racketSide = (swing.Side == SwingSide.Forehand ? 1f : -1f)
-                * (config.handedness == Handedness.Right ? 1f : -1f);
+                * (handedness == Handedness.Right ? 1f : -1f);
             float lateral = Mathf.Clamp(timing, -1f, 1f) * racketSide * config.aimMaxOffset;
 
             // La droite d'un joueur qui regarde vers z positif est x positif ;

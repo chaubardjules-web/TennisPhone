@@ -7,8 +7,9 @@ using UnityEngine;
 namespace TennisPhone
 {
     /// <summary>
-    /// Fait le lien entre le serveur du téléphone et le jeu : démarre le serveur,
-    /// puis redistribue les mesures des capteurs sur le thread principal.
+    /// Fait le lien entre le serveur des téléphones et le jeu : démarre le serveur,
+    /// puis redistribue les mesures des capteurs et les boutons sur le thread principal.
+    /// Chaque téléphone a une place (0 à 3) : celle du joueur qu'il pilote.
     /// </summary>
     public sealed class PhoneLink : MonoBehaviour
     {
@@ -19,16 +20,26 @@ namespace TennisPhone
         [Tooltip("Port HTTP : page d'installation du certificat sur le téléphone.")]
         [SerializeField] int httpPort = 8081;
 
+        public const int MaxSlots = PhoneServer.MaxSlots;
+
         PhoneServer server;
         readonly List<string> addresses = new List<string>();
         int samplesThisWindow;
         float windowStart;
+        readonly SensorSample[] latest = new SensorSample[MaxSlots];
+        readonly float[] lastSampleTime = { -100f, -100f, -100f, -100f };
 
-        /// <summary>Appelé sur le thread principal pour chaque mesure reçue.</summary>
+        /// <summary>Appelé sur le thread principal pour chaque mesure du premier téléphone.</summary>
         public event Action<SensorSample> SampleReceived;
 
-        /// <summary>Appelé sur le thread principal quand un bouton de la page manette est utilisé (« toss », « pause »…).</summary>
+        /// <summary>Appelé sur le thread principal pour chaque mesure : place du téléphone, puis mesure.</summary>
+        public event Action<int, SensorSample> SlotSampleReceived;
+
+        /// <summary>Appelé sur le thread principal quand un bouton du premier téléphone est utilisé (« toss », « pause »…).</summary>
         public event Action<string> CommandReceived;
+
+        /// <summary>Appelé sur le thread principal quand un bouton d'une page manette est utilisé : place, puis bouton.</summary>
+        public event Action<int, string> SlotCommandReceived;
 
         public bool IsServerRunning => server != null && server.IsRunning;
 
@@ -45,9 +56,41 @@ namespace TennisPhone
 
         public int ClientCount => server != null ? server.ClientCount : 0;
 
-        public bool HasSample { get; private set; }
+        /// <summary>Vrai quand le premier téléphone envoie des mesures.</summary>
+        public bool HasSample => HasSampleOf(0);
 
-        public SensorSample Latest { get; private set; }
+        /// <summary>Dernière mesure du premier téléphone.</summary>
+        public SensorSample Latest => latest[0];
+
+        /// <summary>Vrai si un téléphone occupe cette place.</summary>
+        public bool IsConnected(int slot)
+        {
+            return server != null && server.IsSlotConnected(slot);
+        }
+
+        /// <summary>Vrai si le téléphone de cette place a envoyé des mesures dans la dernière seconde.</summary>
+        public bool HasSampleOf(int slot)
+        {
+            return slot >= 0 && slot < MaxSlots && Time.unscaledTime - lastSampleTime[slot] < 1f;
+        }
+
+        /// <summary>Dernière mesure du téléphone de cette place.</summary>
+        public SensorSample LatestOf(int slot)
+        {
+            return slot >= 0 && slot < MaxSlots ? latest[slot] : default;
+        }
+
+        /// <summary>Aller-retour réseau du téléphone de cette place, en millisecondes (-1 si inconnu).</summary>
+        public float RoundTripOf(int slot)
+        {
+            return server != null ? server.RoundTripOf(slot) : -1f;
+        }
+
+        /// <summary>Écart « horloge serveur moins horloge téléphone » pour cette place, en millisecondes.</summary>
+        public float ClockOffsetOf(int slot)
+        {
+            return server != null ? server.ClockOffsetOf(slot) : 0f;
+        }
 
         /// <summary>Nombre de mesures reçues par seconde, sur la dernière seconde.</summary>
         public float SampleRateHz { get; private set; }
@@ -89,9 +132,7 @@ namespace TennisPhone
                 return;
             }
 
-            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            CertificateManager.Result certificate =
-                CertificateManager.Ensure(Path.Combine(projectRoot, "Certs"), addresses);
+            CertificateManager.Result certificate = CertificateManager.Ensure(CertificateFolder(), addresses);
             if (!certificate.Success)
             {
                 Error = certificate.Error;
@@ -137,6 +178,22 @@ namespace TennisPhone
             }
         }
 
+        /// <summary>
+        /// Dossier des certificats. Dans l'éditeur : « Certs » à la racine du projet. Dans le jeu
+        /// construit : « Certs » à côté de l'exécutable s'il existe (copié à la construction, pour
+        /// garder l'autorité déjà installée sur les téléphones), sinon dans les données de l'utilisateur.
+        /// </summary>
+        static string CertificateFolder()
+        {
+            string beside = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Certs");
+            if (Application.isEditor || Directory.Exists(beside))
+            {
+                return beside;
+            }
+
+            return Path.Combine(Application.persistentDataPath, "Certs");
+        }
+
         void StopServer()
         {
             if (server != null)
@@ -145,7 +202,11 @@ namespace TennisPhone
                 server = null;
             }
 
-            HasSample = false;
+            for (int i = 0; i < MaxSlots; i++)
+            {
+                lastSampleTime[i] = -100f;
+            }
+
             SampleRateHz = 0f;
         }
 
@@ -162,42 +223,60 @@ namespace TennisPhone
                 Debug.Log("[TennisPhone] " + message);
             }
 
-            while (server.Commands.TryDequeue(out string command))
+            while (server.Commands.TryDequeue(out PhoneServer.SlotCommand command))
             {
-                CommandReceived?.Invoke(command);
-            }
+                if (command.Slot == 0)
+                {
+                    CommandReceived?.Invoke(command.Text);
+                }
 
-            while (server.Samples.TryDequeue(out SensorSample sample))
-            {
-                Latest = sample;
-                HasSample = true;
-                samplesThisWindow++;
-                SampleReceived?.Invoke(sample);
+                SlotCommandReceived?.Invoke(command.Slot, command.Text);
             }
 
             float now = Time.unscaledTime;
+            while (server.Samples.TryDequeue(out PhoneServer.SlotSample entry))
+            {
+                latest[entry.Slot] = entry.Sample;
+                lastSampleTime[entry.Slot] = now;
+                if (entry.Slot == 0)
+                {
+                    samplesThisWindow++;
+                    SampleReceived?.Invoke(entry.Sample);
+                }
+
+                SlotSampleReceived?.Invoke(entry.Slot, entry.Sample);
+            }
+
             if (now - windowStart >= 1f)
             {
                 SampleRateHz = samplesThisWindow / (now - windowStart);
                 samplesThisWindow = 0;
                 windowStart = now;
-                if (ClientCount == 0)
-                {
-                    HasSample = false;
-                }
             }
         }
 
-        /// <summary>Envoie une ligne de texte à la page manette (état du match, annonce).</summary>
+        /// <summary>Envoie une ligne de texte à toutes les pages manette (état du match, annonce).</summary>
         public void Send(string line)
         {
             server?.Broadcast(line);
         }
 
-        /// <summary>Demande au téléphone un retour haptique.</summary>
+        /// <summary>Envoie une ligne de texte à la page manette de cette place.</summary>
+        public void SendTo(int slot, string line)
+        {
+            server?.SendTo(slot, line);
+        }
+
+        /// <summary>Demande à tous les téléphones un retour haptique.</summary>
         public void SendVibration(int milliseconds)
         {
             server?.Broadcast("v," + Mathf.Clamp(milliseconds, 1, 1000).ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Demande au téléphone de cette place un retour haptique (son et flash sur iPhone).</summary>
+        public void SendVibration(int slot, int milliseconds)
+        {
+            server?.SendTo(slot, "v," + Mathf.Clamp(milliseconds, 1, 1000).ToString(CultureInfo.InvariantCulture));
         }
     }
 }

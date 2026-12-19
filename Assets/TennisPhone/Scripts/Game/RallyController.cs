@@ -2,106 +2,71 @@ using UnityEngine;
 
 namespace TennisPhone
 {
+    /// <summary>Écran du jeu.</summary>
+    public enum GameScreen
+    {
+        /// <summary>Accueil : choix du nombre de joueurs, connexion des téléphones.</summary>
+        Menu,
+
+        /// <summary>Le match se joue.</summary>
+        Match,
+
+        /// <summary>Le set est fini : résultat et chiffres du match.</summary>
+        Results,
+    }
+
     /// <summary>
-    /// Déroulement du match entre le joueur et l'adversaire : service en deux gestes, échange,
-    /// fautes, attribution des points, des jeux et du set.
-    /// Gère la balle (vol, rebonds, filet, limites du court), le placement automatique du joueur,
-    /// sa frappe (timing, direction, puissance, effet) et l'adversaire.
-    /// Le joueur est du côté z négatif, l'adversaire du côté z positif.
-    /// Ne dessine rien : l'affichage (MatchVisuals), le HUD (RallyHud) et le son (SoundPlayer)
-    /// lisent son état et s'abonnent à ses événements.
+    /// Chef d'orchestre du jeu : accueil, match, résultat. Crée le match (MatchEngine) selon le mode
+    /// choisi, lui transmet les gestes de chaque joueur (téléphone ou clavier), gère la pause, le
+    /// niveau de l'ordinateur et le retour à l'accueil.
+    /// Ne dessine rien : l'affichage (MatchVisuals), les écrans (RallyHud), le son (SoundPlayer) et
+    /// les téléphones (PhoneRemote) lisent son état et s'abonnent à ses événements.
+    /// Derrière l'accueil, l'ordinateur joue contre lui-même.
     /// </summary>
     [RequireComponent(typeof(RacketInput))]
     public sealed class RallyController : MonoBehaviour
     {
-        public enum Phase
-        {
-            /// <summary>Les joueurs se placent ; le serveur n'a pas encore lancé la balle.</summary>
-            PreServe,
+        public const int MaxPlayers = PhoneLink.MaxSlots;
 
-            /// <summary>La balle de service est en l'air.</summary>
-            Toss,
-            Rally,
-            PointOver,
-            SetOver,
-        }
+        /// <summary>Un téléphone qui ne donne plus de nouvelles depuis ce délai (s) laisse sa place à l'ordinateur.</summary>
+        const float SeatGraceSeconds = 4f;
 
-        /// <summary>Camp d'un joueur : signe de sa coordonnée z.</summary>
-        enum Side
-        {
-            Player = -1,
-            Opponent = 1,
-        }
+        const float ResultsDelay = 2.4f;
 
-        /// <summary>Écart au timing idéal (s) sous lequel une frappe est « parfaite ».</summary>
-        public const float PerfectTiming = 0.025f;
-
-        const float RefineWindow = 0.4f;
-        const float FaultPause = 1.3f;
-        const float MaxFlightTime = 9f;
-        const float InPlaceDistance = 0.35f;
-
-        RacketInput input;
         PhoneLink link;
-        WebcamTracker webcam;
         GameplayConfig config;
-        CourtDimensions court;
-        BallSettings ballSettings;
-        OpponentAi opponent;
-        MatchScore score;
+        MatchEngine engine;
+        readonly RacketInput[] inputs = new RacketInput[MaxPlayers];
+        readonly float[] lastSeen = { -100f, -100f, -100f, -100f };
+        readonly string[] playerNames = new string[MaxPlayers];
+        readonly System.Action<SwingEvent>[] swingHandlers = new System.Action<SwingEvent>[MaxPlayers];
+        readonly System.Action<SwingEvent>[] refineHandlers = new System.Action<SwingEvent>[MaxPlayers];
+        readonly System.Action<float>[] tossHandlers = new System.Action<float>[MaxPlayers];
 
-        Phase phase;
-        double phaseTime;
-        BallState ball;
-        bool ballActive;
-        bool ballDead;
-        Side lastHitter;
-        int bounceCount;
-        int rallyShots;
-        double simTime;
-        double launchTime;
-        float accumulator;
-
-        // Service en cours.
-        bool isServe;
-        int serveBoxSide;
-        int faultCount;
-        double serveIdealTime;
-        bool secondServePending;
-
+        GameScreen screen = GameScreen.Menu;
+        MatchMode mode = MatchMode.Solo;
+        AiDifficulty difficulty;
         bool paused;
+        bool demo;
+        float setOverTime = -1f;
+        int viewCount = 1;
+        float hitStop;
 
-        // Déplacement par webcam : écart entre la position vue par la caméra et celle sur le court.
-        bool webcamMovement;
-        bool webcamAnchored;
-        float webcamOffsetX;
+        // --- Événements pour l'affichage, le son et les téléphones ---
 
-        // Balle à jouer par le camp qui reçoit : où et quand la frapper.
-        bool hasContact;
-        Vector3 contactPoint;
-        double contactTime;
-        float hittingSide = 1f;
+        /// <summary>Un nouveau match vient d'être créé (accueil compris) : personnages et vues sont à refaire.</summary>
+        public event System.Action MatchCreated;
 
-        Vector3 playerPosition;
-        Vector3 playerTarget;
-        Vector3 opponentSpot;
-        float opponentSwingTime = -10f;
+        /// <summary>L'écran vient de changer (accueil, match, résultat).</summary>
+        public event System.Action ScreenChanged;
 
-        bool autoSwingPlanned;
-        float autoSwingOffset;
-        int autoSwingId = -100000;
-
-        int lastHitSwingId;
-        double lastHitTime;
-        float lastHitTimingNormalized;
-        SwingEvent lastHitSwing;
-
-        // --- Événements pour l'affichage et le son ---
+        /// <summary>Le nombre de vues à l'écran vient de changer (écran entier ou scindé).</summary>
+        public event System.Action ViewsChanged;
 
         /// <summary>Une frappe (service compris) vient de toucher la balle.</summary>
         public event System.Action<HitInfo> BallHit;
 
-        /// <summary>L'effet de la dernière frappe du joueur vient d'être précisé (slice) : nouvel effet, de -1 à +1.</summary>
+        /// <summary>L'effet de la dernière frappe vient d'être précisé (slice) : nouvel effet, de -1 à +1.</summary>
         public event System.Action<float> ShotRefined;
 
         public event System.Action<BounceInfo> Bounced;
@@ -109,11 +74,11 @@ namespace TennisPhone
         /// <summary>La balle vient de toucher le filet, à cette position.</summary>
         public event System.Action<Vector3> NetTouched;
 
-        /// <summary>Le joueur a fait un swing sans toucher de balle ; le texte dit pourquoi.</summary>
-        public event System.Action<string> Whiffed;
+        /// <summary>Ce personnage a fait un geste sans toucher de balle ; le texte dit pourquoi.</summary>
+        public event System.Action<int, string> Whiffed;
 
-        /// <summary>La balle de service vient d'être lancée (vrai : par le joueur).</summary>
-        public event System.Action<bool> TossStarted;
+        /// <summary>Ce personnage vient de lancer la balle de service.</summary>
+        public event System.Action<int> TossStarted;
 
         /// <summary>Les joueurs se replacent pour un service : la balle précédente disparaît.</summary>
         public event System.Action ServePrepared;
@@ -123,1224 +88,727 @@ namespace TennisPhone
 
         public event System.Action<PointInfo> PointEnded;
 
-        /// <summary>Une annonce à afficher balle morte (point, faute, jeu, set, consigne).</summary>
+        /// <summary>Une annonce brève à afficher balle morte (faute, jeu, set).</summary>
         public event System.Action<Announcement> Announced;
+
+        /// <summary>La pause après le point vient d'être écourtée par un joueur.</summary>
+        public event System.Action PauseSkipped;
 
         // --- État lu par l'affichage ---
 
         public GameplayConfig Config => config;
 
-        public BallState Ball => ball;
+        /// <summary>Le match en cours (derrière l'accueil : la démonstration).</summary>
+        public MatchEngine Engine => engine;
 
-        /// <summary>Vrai tant qu'une balle est en jeu ou roule encore.</summary>
-        public bool BallActive => ballActive;
+        public GameScreen Screen => screen;
 
-        /// <summary>Vrai quand le point est joué : la balle ne compte plus.</summary>
-        public bool BallDead => ballDead;
+        /// <summary>Mode choisi à l'accueil.</summary>
+        public MatchMode Mode => mode;
 
-        /// <summary>Côté (en x) où le joueur tient sa raquette : +1 à droite, -1 à gauche.</summary>
-        public float HittingSide => hittingSide;
+        public PhoneLink Link => link;
 
-        public Vector3 OpponentPosition => opponent != null ? opponent.Position : Vector3.zero;
+        /// <summary>Nombre de joueurs du mode choisi : 1, 2 ou 4.</summary>
+        public int PlayerCount => PlayersOf(mode);
 
-        public float OpponentHittingSide => opponent != null ? opponent.HittingSide : 1f;
+        /// <summary>Nombre de vues à l'écran : 1 (écran entier) ou 2 (écran scindé, une par camp).</summary>
+        public int ViewCount => viewCount;
 
-        /// <summary>Instant (Time.unscaledTime) de la dernière frappe de l'adversaire.</summary>
-        public float OpponentSwingTime => opponentSwingTime;
+        /// <summary>Niveau de l'ordinateur.</summary>
+        public AiDifficulty Difficulty
+        {
+            get => difficulty;
+            set
+            {
+                difficulty = value;
+                if (engine != null)
+                {
+                    engine.Difficulty = value;
+                }
+            }
+        }
 
-        /// <summary>Orientation de la raquette du joueur (téléphone, ou pose de repos).</summary>
-        public Quaternion RacketRotation => input.RacketRotation;
-
-        public MatchScore Score => score;
-
-        public Phase CurrentPhase => phase;
-
-        /// <summary>Vrai quand c'est au joueur de servir.</summary>
-        public bool PlayerServing => score != null && score.Server == 0;
-
-        /// <summary>Nombre de fautes de service sur le point en cours (0 ou 1).</summary>
-        public int FaultCount => faultCount;
-
-        public bool HasLastHit { get; private set; }
-
-        /// <summary>Écart du dernier swing réussi à l'instant idéal, en secondes (négatif : tôt).</summary>
-        public float LastTimingSeconds { get; private set; }
-
-        /// <summary>Fenêtre de timing qui s'appliquait à ce swing, en secondes.</summary>
-        public float LastTimingWindow { get; private set; } = 0.18f;
-
-        public bool LastHitWasServe { get; private set; }
-
-        public float LastShotSpeed { get; private set; }
-
-        public SwingEvent LastSwing => lastHitSwing;
-
-        /// <summary>Nombre de frappes de l'échange en cours ou du dernier échange.</summary>
-        public int RallyShots => rallyShots;
-
-        public int LongestRally { get; private set; }
-
-        /// <summary>Frappes de l'adversaire depuis le lancement, et celles qui ont fini en faute.</summary>
-        public int OpponentShots { get; private set; }
-
-        public int OpponentFaults { get; private set; }
-
-        public int SetsPlayed { get; private set; }
-
-        public AiDifficulty Difficulty { get; set; }
-
-        /// <summary>Mode démonstration : le jeu joue tout seul à la place du joueur (touche T).</summary>
-        public bool AutoSwing { get; set; }
+        /// <summary>Mode démonstration : le jeu fait les gestes à la place des joueurs (touche T).</summary>
+        public bool Demo
+        {
+            get => demo;
+            set
+            {
+                demo = value;
+                RefreshSeats();
+            }
+        }
 
         /// <summary>Match en pause : la balle et les joueurs sont figés, les gestes ignorés (touche P).</summary>
         public bool Paused
         {
             get => paused;
-            set
-            {
-                if (paused == value)
-                {
-                    return;
-                }
-
-                paused = value;
-                if (paused)
-                {
-                    Announce(MessageTone.Neutral, "PAUSE", "Bouton Reprendre du téléphone, ou touche P", 2f, -1, true);
-                }
-                else
-                {
-                    Announce(MessageTone.Neutral, "REPRISE", string.Empty, 0.8f);
-                }
-            }
+            set => paused = value && screen == GameScreen.Match;
         }
 
-        /// <summary>Vrai si le joueur veut se déplacer avec la webcam (touche C, ou bouton du téléphone).</summary>
-        public bool WebcamMovement
+        /// <summary>Vrai tant que les annonces et les sons du match doivent rester discrets (accueil).</summary>
+        public bool Attract => screen == GameScreen.Menu;
+
+        public static int PlayersOf(MatchMode mode)
         {
-            get => webcamMovement;
-            set
-            {
-                webcamMovement = value && webcam != null;
-                webcamAnchored = false;
-                if (webcam != null)
-                {
-                    // La caméra ne tourne que si elle sert.
-                    webcam.enabled = webcamMovement;
-                }
-            }
+            return mode == MatchMode.Doubles ? 4 : (mode == MatchMode.Duel ? 2 : 1);
         }
 
-        /// <summary>
-        /// Vrai quand la webcam voit le joueur et peut le déplacer ; sinon le placement est automatique.
-        /// </summary>
-        public bool WebcamActive => webcamMovement && !AutoSwing && webcam != null && webcam.IsRunning && webcam.HasTarget;
-
-        /// <summary>Vigueur du dernier lancer du joueur, de 0 (bas) à 1 (haut).</summary>
-        public float LastTossStrength { get; private set; }
-
-        /// <summary>Hauteur (m) du sommet du lancer du joueur : celui en cours, sinon celui d'un lancer moyen.</summary>
-        public float TossApexHeight { get; private set; }
-
-        public Vector3 PlayerPosition => playerPosition;
-
-        /// <summary>Vrai si le joueur est à sa place de service et peut lancer la balle.</summary>
-        public bool PlayerReadyToToss => phase == Phase.PreServe && PlayerServing
-            && Vector3.Distance(playerPosition, playerTarget) <= InPlaceDistance;
-
-        /// <summary>
-        /// Temps restant avant l'instant idéal de frappe du joueur, en secondes (NaN s'il n'a rien à frapper).
-        /// </summary>
-        public float TimeToIdeal
+        /// <summary>Personnage piloté par le téléphone de cette place dans ce mode, ou -1.</summary>
+        public static int AthleteOfSlot(MatchMode mode, int slot)
         {
-            get
+            if (slot < 0 || slot >= PlayersOf(mode))
             {
-                if (phase == Phase.Toss && PlayerServing)
-                {
-                    return (float)(serveIdealTime - simTime);
-                }
-
-                if (phase == Phase.Rally && hasContact && lastHitter == Side.Opponent)
-                {
-                    return (float)(contactTime - simTime);
-                }
-
-                return float.NaN;
+                return -1;
             }
+
+            // En double, les joueurs 1 et 2 font équipe contre les joueurs 3 et 4.
+            return mode == MatchMode.Doubles ? (slot % 2) * 2 + slot / 2 : slot;
         }
 
-        /// <summary>Fenêtre de timing en vigueur pour la prochaine frappe du joueur, en secondes.</summary>
-        public float ActiveTimingWindow => phase == Phase.Toss || phase == Phase.PreServe
-            ? config.serveTimingWindow
-            : config.timingWindow;
+        /// <summary>Place du téléphone qui pilote ce personnage dans ce mode, ou -1.</summary>
+        public static int SlotOfAthlete(MatchMode mode, int athlete)
+        {
+            int players = PlayersOf(mode);
+            for (int slot = 0; slot < players; slot++)
+            {
+                if (AthleteOfSlot(mode, slot) == athlete)
+                {
+                    return slot;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>Camp (0 ou 1) du joueur de cette place dans ce mode.</summary>
+        public static int TeamOfSlot(MatchMode mode, int slot)
+        {
+            int athlete = AthleteOfSlot(mode, slot);
+            return athlete < 0 ? -1 : athlete % 2;
+        }
+
+        /// <summary>Personnage de cette place dans le match en cours, ou null.</summary>
+        public Athlete AthleteOf(int slot)
+        {
+            if (engine == null || screen == GameScreen.Menu)
+            {
+                return null;
+            }
+
+            int index = AthleteOfSlot(engine.Mode, slot);
+            return index >= 0 && index < engine.Athletes.Length ? engine.Athletes[index] : null;
+        }
+
+        /// <summary>Entrée « raquette » du joueur de cette place.</summary>
+        public RacketInput InputOf(int slot)
+        {
+            return slot >= 0 && slot < MaxPlayers ? inputs[slot] : null;
+        }
+
+        /// <summary>Vrai si le téléphone de cette place est connecté.</summary>
+        public bool PhoneConnected(int slot)
+        {
+            return link != null && link.IsConnected(slot);
+        }
+
+        /// <summary>Vrai si quelqu'un pilote cette place : un téléphone, ou le clavier pour le joueur 1.</summary>
+        public bool SeatTaken(int slot)
+        {
+            // En démonstration, toutes les places du mode sont prises : le jeu fait les gestes de chacun.
+            return slot == 0 || demo || Time.unscaledTime - lastSeen[slot] < SeatGraceSeconds;
+        }
+
+        /// <summary>Nom affiché du joueur de cette place : celui saisi sur son téléphone, sinon « J1 »…</summary>
+        public string PlayerName(int slot)
+        {
+            string custom = slot >= 0 && slot < MaxPlayers ? playerNames[slot] : null;
+            return string.IsNullOrEmpty(custom) ? "J" + (slot + 1) : custom;
+        }
+
+        /// <summary>Nom d'un personnage du match en cours : son joueur, ou « Ordi ».</summary>
+        public string AthleteName(Athlete athlete)
+        {
+            if (athlete == null || !athlete.Human || engine == null)
+            {
+                return "Ordi";
+            }
+
+            int slot = SlotOfAthlete(engine.Mode, athlete.Index);
+            return slot >= 0 ? PlayerName(slot) : "Ordi";
+        }
+
+        /// <summary>Nom d'un camp du match en cours : « Léa », « Léa · Tom », « Ordi ».</summary>
+        public string TeamName(int team)
+        {
+            if (engine == null)
+            {
+                return string.Empty;
+            }
+
+            Athlete[] members = engine.Team(team);
+            if (members.Length == 1)
+            {
+                return AthleteName(members[0]);
+            }
+
+            bool anyHuman = members[0].Human || members[1].Human;
+            return anyHuman ? AthleteName(members[0]) + " · " + AthleteName(members[1]) : "Ordis";
+        }
+
+        // ---------------------------------------------------------------- Cycle de vie
 
         void Awake()
         {
-            input = GetComponent<RacketInput>();
             link = GetComponent<PhoneLink>();
-            webcam = GetComponent<WebcamTracker>();
-        }
+            inputs[0] = GetComponent<RacketInput>();
+            config = inputs[0].Config;
+            inputs[0].Slot = 0;
+            inputs[0].Keyboard = true;
+            for (int slot = 1; slot < MaxPlayers; slot++)
+            {
+                inputs[slot] = RacketInput.Create(gameObject, config, slot);
+            }
 
-        void Start()
-        {
-            config = input.Config;
-            court = config.ToCourt();
-            ballSettings = config.ToBallSettings();
-            Difficulty = config.aiDifficulty;
-            WebcamMovement = config.webcamMovement;
+            for (int slot = 0; slot < MaxPlayers; slot++)
+            {
+                int captured = slot;
+                swingHandlers[slot] = swing => OnSwing(captured, swing);
+                refineHandlers[slot] = swing => OnSwingRefined(captured, swing);
+                tossHandlers[slot] = strength => OnToss(captured, strength);
+            }
 
-            playerPosition = HomePosition(Side.Player);
-            playerTarget = playerPosition;
-            opponent = new OpponentAi(System.Environment.TickCount);
-            opponent.Reset(HomePosition(Side.Opponent));
-            opponentSpot = opponent.Position;
-
-            StartSet();
+            difficulty = config.aiDifficulty;
+            CreateEngine();
         }
 
         void OnEnable()
         {
-            input.Swung += OnSwing;
-            input.SwingRefined += OnSwingRefined;
-            input.Tossed += OnTossGesture;
+            for (int slot = 0; slot < MaxPlayers; slot++)
+            {
+                inputs[slot].Swung += swingHandlers[slot];
+                inputs[slot].SwingRefined += refineHandlers[slot];
+                inputs[slot].Tossed += tossHandlers[slot];
+            }
+
+            if (link != null)
+            {
+                link.SlotCommandReceived += OnCommand;
+            }
         }
 
         void OnDisable()
         {
-            input.Swung -= OnSwing;
-            input.SwingRefined -= OnSwingRefined;
-            input.Tossed -= OnTossGesture;
+            for (int slot = 0; slot < MaxPlayers; slot++)
+            {
+                inputs[slot].Swung -= swingHandlers[slot];
+                inputs[slot].SwingRefined -= refineHandlers[slot];
+                inputs[slot].Tossed -= tossHandlers[slot];
+            }
+
+            if (link != null)
+            {
+                link.SlotCommandReceived -= OnCommand;
+            }
         }
 
-        Vector3 HomePosition(Side side)
+        /// <summary>Crée le match de l'écran en cours : la démonstration derrière l'accueil, sinon le mode choisi.</summary>
+        void CreateEngine()
         {
-            return new Vector3(0f, 0f, (int)side * (court.HalfLength + config.playerHomeDepth));
+            if (engine != null)
+            {
+                Unsubscribe(engine);
+            }
+
+            MatchMode engineMode = screen == GameScreen.Menu ? MatchMode.Solo : mode;
+            engine = new MatchEngine(config, engineMode, System.Environment.TickCount);
+            engine.Difficulty = screen == GameScreen.Menu ? AiDifficulty.Hard : difficulty;
+            Subscribe(engine);
+            setOverTime = -1f;
+            paused = false;
+            RefreshSeats();
+            MatchCreated?.Invoke();
         }
 
-        static Side Other(Side side)
+        void Subscribe(MatchEngine target)
         {
-            return side == Side.Player ? Side.Opponent : Side.Player;
+            target.BallHit += OnBallHit;
+            target.ShotRefined += OnShotRefined;
+            target.Bounced += OnBounced;
+            target.NetTouched += OnNetTouched;
+            target.Whiffed += OnWhiffed;
+            target.TossStarted += OnTossStarted;
+            target.ServePrepared += OnServePrepared;
+            target.ServiceFaulted += OnServiceFaulted;
+            target.PointEnded += OnPointEnded;
+            target.Announced += OnAnnounced;
+            target.PauseSkipped += OnPauseSkipped;
         }
 
-        static int Index(Side side)
+        void Unsubscribe(MatchEngine target)
         {
-            return side == Side.Player ? 0 : 1;
+            target.BallHit -= OnBallHit;
+            target.ShotRefined -= OnShotRefined;
+            target.Bounced -= OnBounced;
+            target.NetTouched -= OnNetTouched;
+            target.Whiffed -= OnWhiffed;
+            target.TossStarted -= OnTossStarted;
+            target.ServePrepared -= OnServePrepared;
+            target.ServiceFaulted -= OnServiceFaulted;
+            target.PointEnded -= OnPointEnded;
+            target.Announced -= OnAnnounced;
+            target.PauseSkipped -= OnPauseSkipped;
         }
 
-        Side Server => score.Server == 0 ? Side.Player : Side.Opponent;
+        void OnBallHit(HitInfo hit)
+        {
+            if (hit.Human && link != null && screen == GameScreen.Match)
+            {
+                // Retour dans la main du joueur : plus la frappe est forte, plus il est long.
+                int slot = SlotOfAthlete(engine.Mode, hit.Athlete);
+                if (slot >= 0)
+                {
+                    link.SendVibration(slot, Mathf.RoundToInt(Mathf.Lerp(25f, 90f, hit.Power)));
+                }
+
+                // Frappe très forte : l'image se fige un bref instant à l'impact, la puissance se sent.
+                if (hit.Power >= config.hitStopMinPower && config.hitStopSeconds > 0f)
+                {
+                    hitStop = config.hitStopSeconds * Mathf.InverseLerp(config.hitStopMinPower, 1f, hit.Power);
+                }
+            }
+
+            BallHit?.Invoke(hit);
+        }
+
+        void OnShotRefined(float spin) => ShotRefined?.Invoke(spin);
+
+        void OnBounced(BounceInfo bounce) => Bounced?.Invoke(bounce);
+
+        void OnNetTouched(Vector3 position) => NetTouched?.Invoke(position);
+
+        void OnWhiffed(int athlete, string detail) => Whiffed?.Invoke(athlete, detail);
+
+        void OnTossStarted(int athlete) => TossStarted?.Invoke(athlete);
+
+        void OnServePrepared()
+        {
+            RefreshSeats();
+            ServePrepared?.Invoke();
+        }
+
+        void OnServiceFaulted() => ServiceFaulted?.Invoke();
+
+        void OnPointEnded(PointInfo point) => PointEnded?.Invoke(point);
+
+        void OnAnnounced(Announcement announcement) => Announced?.Invoke(announcement);
+
+        void OnPauseSkipped() => PauseSkipped?.Invoke();
+
+        // ---------------------------------------------------------------- Places des joueurs
+
+        /// <summary>
+        /// Dit au match qui pilote chaque personnage : un joueur si son téléphone est là (ou le clavier
+        /// pour le joueur 1), sinon l'ordinateur. Un téléphone qui arrive ou repart en cours de match
+        /// prend ou rend sa place au service suivant.
+        /// </summary>
+        void RefreshSeats()
+        {
+            if (engine == null)
+            {
+                return;
+            }
+
+            bool[] humanTeam = new bool[2];
+            foreach (Athlete athlete in engine.Athletes)
+            {
+                int slot = screen == GameScreen.Menu ? -1 : SlotOfAthlete(engine.Mode, athlete.Index);
+                bool human = slot >= 0 && SeatTaken(slot);
+                athlete.Human = human;
+                athlete.Handedness = human ? inputs[slot].Handedness : Handedness.Right;
+                athlete.Bot = human && demo ? DemoBot : null;
+                humanTeam[athlete.Team] |= human;
+            }
+
+            for (int team = 0; team < 2; team++)
+            {
+                engine.TeamNames[team] = TeamName(team);
+            }
+
+            // Une vue par camp où quelqu'un joue ; une seule si l'autre camp est à l'ordinateur.
+            int views = humanTeam[0] && humanTeam[1] ? 2 : 1;
+            if (views != viewCount)
+            {
+                viewCount = views;
+                ViewsChanged?.Invoke();
+            }
+        }
+
+        static readonly BotProfile DemoBot = new BotProfile();
+
+        /// <summary>Camp que montre la vue unique : celui où quelqu'un joue, sinon le camp 0.</summary>
+        public int MainViewTeam
+        {
+            get
+            {
+                if (engine == null || screen == GameScreen.Menu)
+                {
+                    return 0;
+                }
+
+                foreach (Athlete athlete in engine.Team(0))
+                {
+                    if (athlete.Human)
+                    {
+                        return 0;
+                    }
+                }
+
+                foreach (Athlete athlete in engine.Team(1))
+                {
+                    if (athlete.Human)
+                    {
+                        return 1;
+                    }
+                }
+
+                return 0;
+            }
+        }
+
+        /// <summary>Camp que montre cette vue (0 ou 1) : en écran scindé, la vue de gauche est celle du camp 0.</summary>
+        public int ViewTeam(int view)
+        {
+            return viewCount == 2 ? Mathf.Clamp(view, 0, 1) : MainViewTeam;
+        }
+
+        // ---------------------------------------------------------------- Écrans
+
+        /// <summary>Choisit le mode à l'accueil.</summary>
+        public void SelectMode(MatchMode value)
+        {
+            if (screen == GameScreen.Menu)
+            {
+                mode = value;
+            }
+        }
+
+        /// <summary>Lance le match dans le mode choisi.</summary>
+        public void StartMatch()
+        {
+            screen = GameScreen.Match;
+            CreateEngine();
+            ScreenChanged?.Invoke();
+        }
+
+        /// <summary>Rejoue un set dans le même mode.</summary>
+        public void Rematch()
+        {
+            StartMatch();
+        }
+
+        /// <summary>Revient à l'accueil.</summary>
+        public void BackToMenu()
+        {
+            screen = GameScreen.Menu;
+            CreateEngine();
+            ScreenChanged?.Invoke();
+        }
+
+        /// <summary>Passe au niveau suivant de l'ordinateur.</summary>
+        public void CycleDifficulty()
+        {
+            Difficulty = (AiDifficulty)(((int)difficulty + 1) % 3);
+        }
+
+        /// <summary>Change la main (droitier, gaucher) du joueur de cette place.</summary>
+        public void ToggleHandedness(int slot)
+        {
+            RacketInput input = InputOf(slot);
+            if (input == null)
+            {
+                return;
+            }
+
+            input.Handedness = input.Handedness == Handedness.Right ? Handedness.Left : Handedness.Right;
+            RefreshSeats();
+        }
+
+        /// <summary>Écourte l'annonce ou la célébration en cours (geste, bouton, touche).</summary>
+        public void Skip()
+        {
+            if (screen == GameScreen.Match && !paused)
+            {
+                engine.SkipPause();
+            }
+        }
+
+        // ---------------------------------------------------------------- Gestes et boutons
+
+        void OnSwing(int slot, SwingEvent swing)
+        {
+            lastSeen[slot] = Time.unscaledTime;
+            Athlete athlete = AthleteOf(slot);
+            if (athlete == null || paused || screen != GameScreen.Match || (demo && athlete.Bot != null))
+            {
+                return;
+            }
+
+            engine.Swing(athlete.Index, swing);
+        }
+
+        void OnSwingRefined(int slot, SwingEvent swing)
+        {
+            Athlete athlete = AthleteOf(slot);
+            if (athlete == null || paused || screen != GameScreen.Match)
+            {
+                return;
+            }
+
+            engine.RefineSwing(athlete.Index, swing);
+        }
+
+        void OnToss(int slot, float strength)
+        {
+            Athlete athlete = AthleteOf(slot);
+            if (athlete == null || paused || screen != GameScreen.Match)
+            {
+                return;
+            }
+
+            engine.RequestToss(athlete.Index, strength);
+        }
+
+        /// <summary>Bouton d'une page manette, ou son équivalent au clavier.</summary>
+        public void OnCommand(int slot, string command)
+        {
+            if (slot < 0 || slot >= MaxPlayers || string.IsNullOrEmpty(command))
+            {
+                return;
+            }
+
+            lastSeen[slot] = Time.unscaledTime;
+            if (command.StartsWith("name:"))
+            {
+                playerNames[slot] = CleanName(command.Substring(5));
+                RefreshSeats();
+                return;
+            }
+
+            switch (command)
+            {
+                case "toss":
+                    OnToss(slot, config.tossDefaultStrength);
+                    break;
+                case "recenter":
+                    inputs[slot].Recenter();
+                    break;
+                case "hand":
+                    ToggleHandedness(slot);
+                    break;
+                case "pause":
+                    Paused = !paused;
+                    break;
+                case "level":
+                    CycleDifficulty();
+                    break;
+                case "skip":
+                    Skip();
+                    break;
+                case "mode1":
+                    SelectMode(MatchMode.Solo);
+                    break;
+                case "mode2":
+                    SelectMode(MatchMode.Duel);
+                    break;
+                case "mode4":
+                    SelectMode(MatchMode.Doubles);
+                    break;
+                case "start":
+                    if (screen == GameScreen.Menu)
+                    {
+                        StartMatch();
+                    }
+
+                    break;
+                case "restart":
+                    if (screen != GameScreen.Menu)
+                    {
+                        Rematch();
+                    }
+
+                    break;
+                case "menu":
+                    if (screen == GameScreen.Results || paused)
+                    {
+                        BackToMenu();
+                    }
+
+                    break;
+            }
+        }
+
+        /// <summary>Prénom saisi sur le téléphone : dix caractères au plus, sans séparateur du protocole.</summary>
+        static string CleanName(string raw)
+        {
+            var builder = new System.Text.StringBuilder(10);
+            foreach (char c in raw.Trim())
+            {
+                if (builder.Length >= 10)
+                {
+                    break;
+                }
+
+                if (char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '\'')
+                {
+                    builder.Append(c);
+                }
+            }
+
+            return builder.ToString().Trim();
+        }
+
+        // ---------------------------------------------------------------- Chaque image
 
         void Update()
         {
-            // Relus à chaque image : un réglage modifié dans l'inspecteur s'applique tout de suite.
-            court = config.ToCourt();
-            ballSettings = config.ToBallSettings();
-
-            if (Input.GetKeyDown(KeyCode.T))
+            float now = Time.unscaledTime;
+            for (int slot = 0; slot < MaxPlayers; slot++)
             {
-                AutoSwing = !AutoSwing;
-            }
-
-            if (Input.GetKeyDown(KeyCode.D))
-            {
-                CycleDifficulty();
-            }
-
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-            {
-                RestartSet();
-            }
-
-            if (Input.GetKeyDown(KeyCode.P))
-            {
-                Paused = !Paused;
-            }
-
-            if (Input.GetKeyDown(KeyCode.C))
-            {
-                WebcamMovement = !WebcamMovement;
-            }
-
-            if (paused)
-            {
-                return;
-            }
-
-            accumulator += Mathf.Min(Time.deltaTime, 0.1f);
-            while (accumulator >= BallPhysics.TimeStep)
-            {
-                accumulator -= BallPhysics.TimeStep;
-                simTime += BallPhysics.TimeStep;
-                StepBall();
-                StepOpponent(BallPhysics.TimeStep);
-                StepPhase();
-            }
-
-            if (AutoSwing)
-            {
-                UpdateAutoPlay();
-            }
-
-            playerPosition = Vector3.MoveTowards(playerPosition, MovementTarget(), config.playerMoveSpeed * Time.deltaTime);
-        }
-
-        /// <summary>
-        /// Point vers lequel le joueur court. Le placement est automatique, sauf pendant l'échange
-        /// quand la webcam voit le joueur : ses pas de côté déplacent alors son personnage en largeur.
-        /// La profondeur reste automatique.
-        /// </summary>
-        Vector3 MovementTarget()
-        {
-            if (phase != Phase.Rally || !WebcamActive)
-            {
-                webcamAnchored = false;
-                return playerTarget;
-            }
-
-            float seen = webcam.PlayerX * config.webcamSensitivity;
-            if (!webcamAnchored)
-            {
-                // L'endroit où le joueur se tient au début de l'échange correspond à la place de son personnage.
-                webcamAnchored = true;
-                webcamOffsetX = playerPosition.x - seen;
-            }
-
-            bool receiving = hasContact && !ballDead && lastHitter == Side.Opponent;
-            if (receiving)
-            {
-                // La raquette passe du côté de la balle, et la place idéale suit.
-                float gap = contactPoint.x - playerPosition.x;
-                if (Mathf.Abs(gap) > 0.2f)
+                if (PhoneConnected(slot))
                 {
-                    hittingSide = gap >= 0f ? 1f : -1f;
+                    lastSeen[slot] = now;
                 }
-
-                playerTarget.x = contactPoint.x - hittingSide * config.playerSideOffset;
             }
 
-            // Au bord, l'écart glisse : il suffit de revenir d'un pas pour repartir dans l'autre sens.
-            float limit = court.HalfWidth + config.webcamSideMargin;
-            float x = Mathf.Clamp(webcamOffsetX + seen, -limit, limit);
-            webcamOffsetX = x - seen;
+            ReadKeyboard();
 
-            Vector3 target = playerTarget;
-            target.x = Mathf.Lerp(x, playerTarget.x, receiving ? config.webcamAssist : 0f);
-            return target;
-        }
+            // Un changement de réglage dans l'inspecteur s'applique tout de suite.
+            engine.RefreshSettings();
 
-        // ---------------------------------------------------------------- Déroulement
-
-        void StartSet()
-        {
-            score = new MatchScore(config.gamesToWinSet, config.setRequiresTwoGameLead, config.playerServesFirst ? 0 : 1);
-            LongestRally = 0;
-            faultCount = 0;
-            Announce(MessageTone.Neutral, PlayerServing ? "À TOI DE SERVIR" : "L'ADVERSAIRE SERT",
-                "Premier à " + config.gamesToWinSet + " jeux", 1.6f);
-            BeginServe();
-        }
-
-        /// <summary>Place les deux joueurs pour le service du point en cours.</summary>
-        void BeginServe()
-        {
-            phase = Phase.PreServe;
-            phaseTime = simTime;
-            ballActive = false;
-            ballDead = false;
-            isServe = false;
-            hasContact = false;
-            secondServePending = false;
-            rallyShots = 0;
-
-            // Avant le lancer, la jauge du HUD montre un lancer moyen.
-            float tossSpeed = Mathf.Lerp(config.tossSpeedMin, config.tossSpeedMax, config.tossDefaultStrength);
-            TossApexHeight = config.tossReleaseHeight + tossSpeed * tossSpeed / (2f * Mathf.Max(config.gravity, 0.1f));
-            ServePrepared?.Invoke();
-            opponent.StopTracking();
-
-            Side server = Server;
-            Side receiver = Other(server);
-
-            // La droite d'un joueur qui regarde vers z positif est x positif ; pour celui d'en face, l'inverse.
-            float serverRight = -(int)server;
-            float courtSign = score.ServeCourt == 0 ? 1f : -1f;
-            float serverX = serverRight * courtSign * config.serverOffset;
-
-            // Le service part en diagonale : le carré visé est du côté opposé en x.
-            serveBoxSide = serverX > 0f ? -1 : 1;
-
-            var serverSpot = new Vector3(serverX, 0f, (int)server * (court.HalfLength + 0.3f));
-            var receiverSpot = new Vector3(serveBoxSide * court.HalfWidth * 0.6f, 0f,
-                (int)receiver * (court.HalfLength + config.playerHomeDepth));
-
-            if (server == Side.Player)
+            if (hitStop > 0f)
             {
-                playerTarget = serverSpot;
-                opponentSpot = receiverSpot;
-                hittingSide = config.handedness == Handedness.Right ? 1f : -1f;
+                hitStop -= Time.unscaledDeltaTime;
             }
-            else
+            else if (!paused)
             {
-                playerTarget = receiverSpot;
-                opponentSpot = serverSpot;
+                engine.Advance(Time.deltaTime);
+            }
+
+            if (screen == GameScreen.Menu)
+            {
+                // La démonstration derrière l'accueil ne s'arrête jamais : un set fini, un autre commence.
+                if (engine.CurrentPhase == MatchEngine.Phase.SetOver)
+                {
+                    CreateEngine();
+                }
+            }
+            else if (screen == GameScreen.Match && engine.CurrentPhase == MatchEngine.Phase.SetOver)
+            {
+                if (setOverTime < 0f)
+                {
+                    setOverTime = now;
+                }
+                else if (now - setOverTime >= ResultsDelay)
+                {
+                    screen = GameScreen.Results;
+                    ScreenChanged?.Invoke();
+                }
             }
         }
 
-        void StepPhase()
+        void ReadKeyboard()
         {
-            double elapsed = simTime - phaseTime;
-            switch (phase)
+            switch (screen)
             {
-                case Phase.PreServe:
-                    // L'adversaire sert tout seul, une fois en place.
-                    if (Server == Side.Opponent && elapsed >= config.aiServeDelay
-                        && Vector3.Distance(opponent.Position, opponentSpot) <= InPlaceDistance)
+                case GameScreen.Menu:
+                    if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1))
                     {
-                        StartToss(Side.Opponent, config.tossDefaultStrength);
+                        SelectMode(MatchMode.Solo);
+                    }
+                    else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2))
+                    {
+                        SelectMode(MatchMode.Duel);
+                    }
+                    else if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4))
+                    {
+                        SelectMode(MatchMode.Doubles);
+                    }
+                    else if (Input.GetKeyDown(KeyCode.LeftArrow))
+                    {
+                        SelectMode((MatchMode)Mathf.Max(0, (int)mode - 1));
+                    }
+                    else if (Input.GetKeyDown(KeyCode.RightArrow))
+                    {
+                        SelectMode((MatchMode)Mathf.Min(2, (int)mode + 1));
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.D))
+                    {
+                        CycleDifficulty();
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+                    {
+                        StartMatch();
                     }
 
                     break;
 
-                case Phase.Toss:
-                    if (Server == Side.Opponent && simTime >= serveIdealTime)
+                case GameScreen.Match:
+                    if (Input.GetKeyDown(KeyCode.P))
                     {
-                        OpponentServe();
+                        Paused = !paused;
                     }
-                    else if (ball.Velocity.y < 0f && ball.Position.y < config.tossMinHeight)
+
+                    if (Input.GetKeyDown(KeyCode.T))
                     {
-                        // Lancer non frappé : ce n'est pas une faute, on recommence.
-                        ballActive = false;
-                        phase = Phase.PreServe;
-                        phaseTime = simTime;
-                        if (Server == Side.Player)
+                        Demo = !demo;
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.D))
+                    {
+                        CycleDifficulty();
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.Escape))
+                    {
+                        if (paused)
                         {
-                            Announce(MessageTone.Warning, "LANCER À REFAIRE", "Frappe la balle quand elle redescend", 1.6f);
-                        }
-                    }
-
-                    break;
-
-                case Phase.Rally:
-                    if (ballDead && secondServePending && elapsed >= FaultPause)
-                    {
-                        BeginServe();
-                    }
-
-                    break;
-
-                case Phase.PointOver:
-                    if (elapsed >= config.pointPause)
-                    {
-                        if (score.IsOver)
-                        {
-                            phase = Phase.SetOver;
-                            phaseTime = simTime;
-                            ballActive = false;
-                            SetsPlayed++;
+                            BackToMenu();
                         }
                         else
                         {
-                            BeginServe();
+                            Paused = true;
+                        }
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+                    {
+                        if (paused)
+                        {
+                            Paused = false;
+                        }
+                        else
+                        {
+                            Skip();
                         }
                     }
 
                     break;
 
-                case Phase.SetOver:
-                    // En démonstration, le set suivant repart tout seul.
-                    if (AutoSwing && elapsed >= 4.0)
+                case GameScreen.Results:
+                    if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
                     {
-                        StartSet();
+                        Rematch();
+                    }
+                    else if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.M))
+                    {
+                        BackToMenu();
                     }
 
                     break;
             }
-        }
-
-        // ---------------------------------------------------------------- Service
-
-        void OnTossGesture(float strength)
-        {
-            RequestToss(strength);
-        }
-
-        /// <summary>
-        /// Lance la balle de service du joueur s'il est en place : geste, bouton du téléphone ou clavier.
-        /// Set terminé : relance un set.
-        /// </summary>
-        /// <param name="strength">Vigueur du lancer, de 0 (bas) à 1 (haut).</param>
-        public void RequestToss(float strength)
-        {
-            if (paused)
-            {
-                return;
-            }
-
-            if (phase == Phase.SetOver)
-            {
-                StartSet();
-                return;
-            }
-
-            if (PlayerReadyToToss)
-            {
-                StartToss(Side.Player, strength);
-            }
-        }
-
-        /// <summary>Rejoue un set, une fois le précédent terminé.</summary>
-        public void RestartSet()
-        {
-            if (phase != Phase.SetOver)
-            {
-                return;
-            }
-
-            paused = false;
-            StartSet();
-        }
-
-        /// <summary>Passe au niveau suivant de l'adversaire : facile, normal, difficile, puis de nouveau facile.</summary>
-        public void CycleDifficulty()
-        {
-            Difficulty = (AiDifficulty)(((int)Difficulty + 1) % 3);
-        }
-
-        /// <param name="strength">Vigueur du lancer, de 0 (bas) à 1 (haut) : elle règle la hauteur de la balle.</param>
-        void StartToss(Side server, float strength)
-        {
-            strength = Mathf.Clamp01(strength);
-            if (server == Side.Player)
-            {
-                LastTossStrength = strength;
-            }
-
-            Vector3 serverPosition = server == Side.Player ? playerPosition : opponent.Position;
-            float towardNet = -(int)server;
-
-            ball = new BallState
-            {
-                Position = serverPosition + new Vector3(0.25f * towardNet, config.tossReleaseHeight, 0.35f * towardNet),
-                Velocity = new Vector3(0f, Mathf.Lerp(config.tossSpeedMin, config.tossSpeedMax, strength), 0f),
-            };
-
-            ballActive = true;
-            ballDead = false;
-            lastHitter = server;
-            bounceCount = 0;
-            launchTime = simTime;
-            serveIdealTime = simTime + TimeToServeHeight(ball, out float apex);
-            if (server == Side.Player)
-            {
-                TossApexHeight = apex;
-            }
-
-            phase = Phase.Toss;
-            phaseTime = simTime;
-            TossStarted?.Invoke(server == Side.Player);
-        }
-
-        /// <summary>
-        /// Temps (s) que met la balle lancée pour redescendre à la hauteur de frappe du service :
-        /// c'est l'instant idéal pour la frapper. Un lancer plus haut laisse donc plus de temps.
-        /// Si elle ne monte pas jusque-là, l'instant idéal est son sommet.
-        /// </summary>
-        double TimeToServeHeight(BallState state, out float apex)
-        {
-            float time = 0f;
-            apex = state.Position.y;
-            while (time < 4f)
-            {
-                BallPhysics.Step(ref state, BallPhysics.TimeStep, ballSettings, court);
-                time += BallPhysics.TimeStep;
-                apex = Mathf.Max(apex, state.Position.y);
-                if (state.Velocity.y <= 0f && state.Position.y <= config.serveContactHeight)
-                {
-                    break;
-                }
-            }
-
-            return time;
-        }
-
-        /// <summary>Le serveur frappe la balle lancée vers le carré de service opposé.</summary>
-        /// <param name="timing">Écart au timing idéal, de -1 à +1.</param>
-        /// <param name="aimErrorDegrees">Erreur de visée aléatoire, en degrés (adversaire).</param>
-        void ServeBall(Side server, float speed, float timing, float aimErrorDegrees)
-        {
-            Side receiver = Other(server);
-
-            // Un mauvais timing décale le service sur le côté et l'allonge.
-            float depth = court.ServiceLine - config.serveDepthMargin + timing * timing * config.serveLongError;
-            var target = new Vector3(
-                serveBoxSide * court.HalfWidth * 0.5f + timing * config.serveAimSpread,
-                0f,
-                (int)receiver * depth);
-
-            float topspin = 600f * 2f * Mathf.PI / 60f;
-            ShotSolution solution = ShotSolver.Solve(ball.Position, target, speed, topspin, config.serveNetMargin, ballSettings, court);
-
-            if (aimErrorDegrees > 0f)
-            {
-                Vector3 horizontal = new Vector3(solution.Velocity.x, 0f, solution.Velocity.z);
-                Vector3 pitchAxis = Vector3.Cross(Vector3.up, horizontal.normalized);
-                Quaternion error = Quaternion.AngleAxis(Random.Range(-aimErrorDegrees, aimErrorDegrees), Vector3.up)
-                    * Quaternion.AngleAxis(Random.Range(-aimErrorDegrees, aimErrorDegrees) * 0.7f, pitchAxis);
-                solution.Velocity = error * solution.Velocity;
-                solution.Spin = error * solution.Spin;
-            }
-
-            ball.Velocity = solution.Velocity;
-            ball.Spin = solution.Spin;
-            LastShotSpeed = solution.Speed;
-
-            isServe = true;
-            phase = Phase.Rally;
-            phaseTime = simTime;
-            OnBallHit(server);
-
-            bool byPlayer = server == Side.Player;
-            BallHit?.Invoke(new HitInfo
-            {
-                ByPlayer = byPlayer,
-                IsServe = true,
-                Power = byPlayer ? Mathf.Clamp01(lastHitSwing.Power) : Mathf.InverseLerp(config.serveSpeedMin, config.serveSpeedMax, speed),
-                Spin = 0f,
-                Speed = solution.Speed,
-                Point = ball.Position,
-                Perfect = byPlayer && Mathf.Abs(LastTimingSeconds) < PerfectTiming,
-            });
-        }
-
-        void OpponentServe()
-        {
-            AiLevel level = config.GetAiLevel(Difficulty);
-
-            // Deuxième balle : plus lente et plus sûre.
-            bool second = faultCount > 0;
-            float speed = level.serveSpeed * (second ? 0.8f : 1f);
-            float error = level.aimErrorDegrees * (second ? 0.12f : 0.4f);
-
-            opponentSwingTime = Time.unscaledTime;
-            ServeBall(Side.Opponent, speed, Random.Range(-0.3f, 0.3f), error);
-        }
-
-        void ServiceFault(string detail)
-        {
-            Side server = lastHitter;
-            isServe = false;
-            faultCount++;
-            if (server == Side.Opponent)
-            {
-                OpponentFaults++;
-            }
-
-            if (faultCount >= 2)
-            {
-                AwardPoint(Other(server), PointReason.DoubleFault,
-                    server == Side.Player ? "Double faute." : "Double faute de l'adversaire.");
-                return;
-            }
-
-            Announce(MessageTone.Bad, "FAUTE", Trim(detail) + " · 2e service", 1.4f);
-            ServiceFaulted?.Invoke();
-            ballDead = true;
-            hasContact = false;
-            secondServePending = true;
-            phaseTime = simTime;
-            opponent.StopTracking();
-        }
-
-        // ---------------------------------------------------------------- Balle
-
-        void StepBall()
-        {
-            if (!ballActive)
-            {
-                return;
-            }
-
-            float impactSpeed = Mathf.Max(0f, -ball.Velocity.y);
-            BallEvent ballEvent = BallPhysics.Step(ref ball, BallPhysics.TimeStep, ballSettings, court);
-            if (phase == Phase.Toss || ballDead)
-            {
-                // Balle déjà jouée : ses rebonds ne comptent plus, mais ils s'entendent encore.
-                if (ballDead && ballEvent == BallEvent.Bounce && impactSpeed > 0.8f)
-                {
-                    Bounced?.Invoke(new BounceInfo { Point = ball.Position, ImpactSpeed = impactSpeed });
-                }
-
-                return;
-            }
-
-            if (ballEvent == BallEvent.Bounce)
-            {
-                OnBounce(impactSpeed);
-            }
-            else if (ballEvent == BallEvent.Net)
-            {
-                NetTouched?.Invoke(ball.Position);
-                if (isServe)
-                {
-                    ServiceFault(lastHitter == Side.Player ? "Ton service reste dans le filet." : "Service de l'adversaire dans le filet.");
-                }
-                else
-                {
-                    if (lastHitter == Side.Opponent)
-                    {
-                        OpponentFaults++;
-                    }
-
-                    AwardPoint(Other(lastHitter), PointReason.Net, lastHitter == Side.Player
-                        ? "Ta balle reste dans le filet."
-                        : "L'adversaire met la balle dans le filet.");
-                }
-            }
-
-            bool lost = Mathf.Abs(ball.Position.x) > 25f || Mathf.Abs(ball.Position.z) > 35f
-                || simTime - launchTime > MaxFlightTime;
-            if (lost && !ballDead)
-            {
-                if (isServe)
-                {
-                    ServiceFault("Service perdu.");
-                }
-                else
-                {
-                    AwardPoint(Other(lastHitter), PointReason.Other, "Balle perdue.");
-                }
-            }
-        }
-
-        void OnBounce(float impactSpeed)
-        {
-            bounceCount++;
-            Side receiver = Other(lastHitter);
-            var bounce = new BounceInfo
-            {
-                Point = ball.Position,
-                ImpactSpeed = impactSpeed,
-                Live = true,
-                First = bounceCount == 1,
-                IsServe = isServe,
-                ByPlayer = lastHitter == Side.Player,
-            };
-
-            if (bounceCount == 1)
-            {
-                bool wasServe = isServe;
-                bool inside = wasServe
-                    ? court.IsInServiceBox(ball.Position.x, ball.Position.z, (int)receiver, serveBoxSide)
-                    : ball.Position.z * (int)receiver > 0f && court.IsInside(ball.Position.x, ball.Position.z);
-
-                bounce.Inside = inside;
-                Bounced?.Invoke(bounce);
-
-                if (inside)
-                {
-                    isServe = false;
-                    return;
-                }
-
-                if (wasServe)
-                {
-                    ServiceFault(lastHitter == Side.Player ? "Ton service est dehors." : "Service de l'adversaire dehors.");
-                    return;
-                }
-
-                string detail;
-                if (ball.Position.z * (int)receiver <= 0f)
-                {
-                    detail = lastHitter == Side.Player ? "Ta balle retombe dans ton camp." : "La balle de l'adversaire retombe dans son camp.";
-                }
-                else
-                {
-                    string distance = DistanceOutside(ball.Position).ToString("F1") + " m";
-                    detail = lastHitter == Side.Player ? "Ta balle est dehors de " + distance + "." : "L'adversaire sort la balle de " + distance + ".";
-                }
-
-                if (lastHitter == Side.Opponent)
-                {
-                    OpponentFaults++;
-                }
-
-                AwardPoint(receiver, PointReason.Out, detail);
-            }
-            else
-            {
-                // Deuxième rebond : celui qui devait jouer la balle perd le point.
-                Bounced?.Invoke(bounce);
-                AwardPoint(lastHitter, PointReason.DoubleBounce, receiver == Side.Player
-                    ? "Balle non jouée : deux rebonds."
-                    : "L'adversaire est débordé.");
-            }
-        }
-
-        float DistanceOutside(Vector3 position)
-        {
-            float lateral = Mathf.Max(0f, Mathf.Abs(position.x) - court.HalfWidth);
-            float depth = Mathf.Max(0f, Mathf.Abs(position.z) - court.HalfLength);
-            return Mathf.Sqrt(lateral * lateral + depth * depth);
-        }
-
-        void AwardPoint(Side winner, PointReason reason, string detail)
-        {
-            ScoreEvent scoreEvent = score.PointWonBy(Index(winner));
-            AnnouncePoint(winner == Side.Player, reason, scoreEvent, detail);
-            LongestRally = Mathf.Max(LongestRally, rallyShots);
-            faultCount = 0;
-            isServe = false;
-
-            bool won = winner == Side.Player;
-            ballDead = true;
-            hasContact = false;
-            secondServePending = false;
-            phase = Phase.PointOver;
-            phaseTime = simTime;
-            playerTarget = HomePosition(Side.Player);
-            opponentSpot = HomePosition(Side.Opponent);
-            opponent.StopTracking();
-
-            PointEnded?.Invoke(new PointInfo { WonByPlayer = won, Result = scoreEvent, Reason = reason });
-        }
-
-        /// <summary>
-        /// Annonces de fin de point : d'abord ce qui s'est passé, puis, s'il y a lieu, le jeu, le
-        /// set, l'égalité ou l'avantage.
-        /// </summary>
-        void AnnouncePoint(bool won, PointReason reason, ScoreEvent scoreEvent, string detail)
-        {
-            string verdict = won ? "Point pour toi" : "Point perdu";
-            bool followed = scoreEvent != ScoreEvent.Point || score.IsDeuce || score.Advantage >= 0;
-
-            string title;
-            string subtitle;
-            MessageTone tone = MessageTone.Bad;
-            switch (reason)
-            {
-                case PointReason.Out:
-                    title = "DEHORS";
-                    subtitle = verdict + " · " + Trim(detail);
-                    break;
-                case PointReason.Net:
-                    title = "FILET";
-                    subtitle = verdict + " · " + Trim(detail);
-                    break;
-                case PointReason.DoubleFault:
-                    title = "DOUBLE FAUTE";
-                    subtitle = verdict;
-                    break;
-                default:
-                    title = won ? "POINT POUR TOI" : "POINT PERDU";
-                    subtitle = Trim(detail);
-                    tone = won ? MessageTone.Good : MessageTone.Neutral;
-                    break;
-            }
-
-            if (!followed)
-            {
-                subtitle += " · " + score.Call().Replace(" - ", " – ");
-            }
-
-            Announce(tone, title, subtitle, followed ? 1.1f : 1.6f);
-
-            string games = score.Games(0) + " – " + score.Games(1);
-            if (scoreEvent == ScoreEvent.Set)
-            {
-                Announce(MessageTone.Accent, "SET",
-                    won ? "Tu gagnes " + games : "L'adversaire gagne " + score.Games(1) + " – " + score.Games(0), 3.5f, -1, true);
-            }
-            else if (scoreEvent == ScoreEvent.Game)
-            {
-                Announce(MessageTone.Accent, "JEU", "Toi " + games + " Adversaire", 2.2f);
-            }
-            else if (score.IsDeuce)
-            {
-                Announce(MessageTone.Neutral, "ÉGALITÉ", string.Empty, 1.6f);
-            }
-            else if (score.Advantage >= 0)
-            {
-                Announce(MessageTone.Neutral, "AVANTAGE", score.Advantage == 0 ? "Toi" : "Adversaire", 1.6f, score.Advantage);
-            }
-        }
-
-        /// <summary>La balle vient d'être frappée par ce camp : l'autre camp se prépare à la jouer.</summary>
-        void OnBallHit(Side hitter)
-        {
-            lastHitter = hitter;
-            bounceCount = 0;
-            launchTime = simTime;
-            rallyShots++;
-
-            Side receiver = Other(hitter);
-            hasContact = PredictContact(receiver, out contactPoint, out double delay);
-            contactTime = simTime + delay;
-            opponentSpot = HomePosition(Side.Opponent);
-
-            if (receiver == Side.Player)
-            {
-                opponent.StopTracking();
-                if (hasContact)
-                {
-                    // Le joueur se place à côté de la balle, du côté le plus proche de lui.
-                    hittingSide = contactPoint.x >= playerPosition.x ? 1f : -1f;
-                    playerTarget = new Vector3(
-                        contactPoint.x - hittingSide * config.playerSideOffset,
-                        0f,
-                        Mathf.Min(contactPoint.z - 0.25f, -1.5f));
-                }
-                else if (!isServe)
-                {
-                    playerTarget = HomePosition(Side.Player);
-                }
-            }
-            else
-            {
-                playerTarget = HomePosition(Side.Player);
-                if (hasContact)
-                {
-                    opponent.OnIncoming(contactPoint, contactTime, simTime, config.GetAiLevel(Difficulty));
-                }
-                else
-                {
-                    // Balle annoncée dans le filet ou dehors : l'adversaire la laisse passer.
-                    opponent.StopTracking();
-                }
-            }
-        }
-
-        /// <summary>
-        /// Prédit où et quand le camp qui reçoit doit frapper : après un premier rebond valable dans
-        /// son camp (dans le carré de service s'il s'agit d'un service), quand la balle redescend à
-        /// la hauteur de frappe. Renvoie false si la balle n'est pas jouable.
-        /// </summary>
-        bool PredictContact(Side receiver, out Vector3 point, out double delay)
-        {
-            point = default;
-            delay = 0.0;
-            BallState state = ball;
-            float time = 0f;
-            bool bounced = false;
-
-            while (time < MaxFlightTime)
-            {
-                BallEvent ballEvent = BallPhysics.Step(ref state, BallPhysics.TimeStep, ballSettings, court);
-                time += BallPhysics.TimeStep;
-
-                if (ballEvent == BallEvent.Net)
-                {
-                    return false;
-                }
-
-                if (ballEvent == BallEvent.Bounce)
-                {
-                    bool inside = isServe
-                        ? court.IsInServiceBox(state.Position.x, state.Position.z, (int)receiver, serveBoxSide)
-                        : state.Position.z * (int)receiver > 0f && court.IsInside(state.Position.x, state.Position.z);
-                    if (bounced || !inside)
-                    {
-                        return false;
-                    }
-
-                    bounced = true;
-                }
-                else if (bounced)
-                {
-                    // La balle redescend sous la hauteur de frappe. Si son sommet était déjà plus bas,
-                    // cette condition est vraie dès le sommet.
-                    bool comfortable = state.Velocity.y <= 0f && state.Position.y <= config.contactHeight;
-
-                    // Balle longue : on la prend plus tôt plutôt que de reculer trop loin.
-                    bool tooDeep = Mathf.Abs(state.Position.z) >= court.HalfLength + config.contactMaxDepth;
-
-                    if (comfortable || tooDeep)
-                    {
-                        point = state.Position;
-                        delay = time;
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        // ---------------------------------------------------------------- Joueur
-
-        void OnSwing(SwingEvent swing)
-        {
-            if (paused)
-            {
-                return;
-            }
-
-            switch (phase)
-            {
-                case Phase.SetOver:
-                    StartSet();
-                    return;
-
-                case Phase.Toss:
-                    if (Server == Side.Player)
-                    {
-                        PlayerServe(swing);
-                    }
-
-                    return;
-
-                case Phase.PreServe:
-                    if (Server == Side.Player)
-                    {
-                        Announce(MessageTone.Warning, "LANCE D'ABORD LA BALLE",
-                            "Bouton du téléphone, ou baisse-le puis lève-le vers le haut", 1.8f);
-                    }
-
-                    return;
-
-                case Phase.Rally:
-                    PlayerRallyShot(swing);
-                    return;
-            }
-        }
-
-        void PlayerServe(SwingEvent swing)
-        {
-            double swingTime = simTime - swing.AgeSeconds;
-            float timing = (float)(swingTime - serveIdealTime);
-            if (Mathf.Abs(timing) > config.serveTimingWindow)
-            {
-                Whiff((timing < 0f ? "Trop tôt de " : "Trop tard de ")
-                    + Mathf.RoundToInt(Mathf.Abs(timing) * 1000f) + " ms.");
-                return;
-            }
-
-            RecordPlayerHit(swing, timing, config.serveTimingWindow, true);
-            float speed = Mathf.Lerp(config.serveSpeedMin, config.serveSpeedMax, Mathf.Clamp01(swing.Power));
-            ServeBall(Side.Player, speed, lastHitTimingNormalized, 0f);
-            Vibrate(swing.Power);
-        }
-
-        void PlayerRallyShot(SwingEvent swing)
-        {
-            if (!ballActive || ballDead || lastHitter != Side.Opponent || !hasContact)
-            {
-                Whiff("Pas de balle à jouer.");
-                return;
-            }
-
-            double swingTime = simTime - swing.AgeSeconds;
-            float timing = (float)(swingTime - contactTime);
-            if (Mathf.Abs(timing) > config.timingWindow)
-            {
-                Whiff((timing < 0f ? "Trop tôt de " : "Trop tard de ")
-                    + Mathf.RoundToInt(Mathf.Abs(timing) * 1000f) + " ms.");
-                return;
-            }
-
-            Vector3 hand = playerPosition + new Vector3(hittingSide * config.playerSideOffset, 0f, 0f);
-            float distance = Vector2.Distance(new Vector2(hand.x, hand.z), new Vector2(ball.Position.x, ball.Position.z));
-            if (distance > config.playerReach)
-            {
-                Whiff("Balle hors de portée (" + distance.ToString("F1") + " m).");
-                return;
-            }
-
-            RecordPlayerHit(swing, timing, config.timingWindow, false);
-            isServe = false;
-            ApplyPlayerShot(swing);
-            OnBallHit(Side.Player);
-            BallHit?.Invoke(new HitInfo
-            {
-                ByPlayer = true,
-                Power = Mathf.Clamp01(swing.Power),
-                Spin = swing.Spin,
-                Speed = LastShotSpeed,
-                Point = ball.Position,
-                Perfect = Mathf.Abs(timing) < PerfectTiming,
-            });
-            Vibrate(swing.Power);
-        }
-
-        void RecordPlayerHit(SwingEvent swing, float timing, float window, bool serve)
-        {
-            lastHitSwing = swing;
-            lastHitSwingId = swing.Id;
-            lastHitTime = simTime;
-            lastHitTimingNormalized = Mathf.Clamp(timing / window, -1f, 1f);
-            LastTimingSeconds = timing;
-            LastTimingWindow = window;
-            LastHitWasServe = serve;
-            HasLastHit = true;
-        }
-
-        void Vibrate(float power)
-        {
-            if (link != null)
-            {
-                link.SendVibration(Mathf.RoundToInt(Mathf.Lerp(25f, 70f, power)));
-            }
-        }
-
-        /// <summary>La fin du geste a précisé l'effet (slice) : la trajectoire est recalculée en vol.</summary>
-        void OnSwingRefined(SwingEvent swing)
-        {
-            if (paused)
-            {
-                return;
-            }
-
-            bool stillFlying = phase == Phase.Rally && ballActive && !ballDead && lastHitter == Side.Player
-                && bounceCount == 0 && !LastHitWasServe;
-            if (!stillFlying || swing.Id != lastHitSwingId || simTime - lastHitTime > RefineWindow || ball.Position.z > -0.5f)
-            {
-                return;
-            }
-
-            lastHitSwing = swing;
-            ApplyPlayerShot(swing);
-
-            // La trajectoire a changé : l'adversaire relit la balle, sans compter une frappe de plus.
-            rallyShots--;
-            OnBallHit(Side.Player);
-            ShotRefined?.Invoke(swing.Spin);
-        }
-
-        void ApplyPlayerShot(SwingEvent swing)
-        {
-            ShotPlanner.Plan plan = ShotPlanner.Build(swing, lastHitTimingNormalized, (int)Side.Opponent, config);
-            ShotSolution solution = ShotSolver.Solve(ball.Position, plan.Target, plan.Speed, plan.SpinRate,
-                plan.NetMargin, ballSettings, court);
-            ball.Velocity = solution.Velocity;
-            ball.Spin = solution.Spin;
-            LastShotSpeed = solution.Speed;
-        }
-
-        /// <summary>
-        /// Mode démonstration (touche T) : le jeu sert et frappe tout seul, avec un timing, une
-        /// puissance et un effet tirés au hasard. Sert à voir un match sans téléphone.
-        /// </summary>
-        void UpdateAutoPlay()
-        {
-            if (PlayerReadyToToss && simTime - phaseTime >= 1.0)
-            {
-                StartToss(Side.Player, Random.value);
-                autoSwingPlanned = false;
-                return;
-            }
-
-            bool serving = phase == Phase.Toss && Server == Side.Player;
-            bool rallying = phase == Phase.Rally && ballActive && !ballDead && lastHitter == Side.Opponent && hasContact;
-            if (!serving && !rallying)
-            {
-                autoSwingPlanned = false;
-                return;
-            }
-
-            double ideal = serving ? serveIdealTime : contactTime;
-            float window = serving ? config.serveTimingWindow : config.timingWindow;
-            if (!autoSwingPlanned)
-            {
-                // Timing le plus souvent bon, parfois franchement décalé, comme un vrai joueur.
-                autoSwingPlanned = true;
-                autoSwingOffset = (Random.Range(-1.1f, 1.1f) + Random.Range(-1.1f, 1.1f)) * 0.5f * window;
-            }
-
-            if (simTime < ideal + autoSwingOffset)
-            {
-                return;
-            }
-
-            autoSwingPlanned = false;
-            bool rightHanded = config.handedness == Handedness.Right;
-            float[] spins = { -0.9f, 0f, 0f, 0.9f };
-            OnSwing(new SwingEvent
-            {
-                Id = autoSwingId--,
-                Source = SwingSource.KeyboardMouse,
-                Side = (hittingSide > 0f) == rightHanded ? SwingSide.Forehand : SwingSide.Backhand,
-                Power = Random.Range(0.2f, 1f),
-                Spin = serving ? 0f : spins[Random.Range(0, spins.Length)],
-                PeakTimeSeconds = simTime,
-                AgeSeconds = 0f,
-            });
-        }
-
-        // ---------------------------------------------------------------- Adversaire
-
-        void StepOpponent(float deltaTime)
-        {
-            AiLevel level = config.GetAiLevel(Difficulty);
-            opponent.Move(simTime, deltaTime, opponentSpot, config.playerMoveSpeed, config.playerSideOffset, level);
-
-            bool ballToPlay = phase == Phase.Rally && ballActive && !ballDead && lastHitter == Side.Player
-                && hasContact && bounceCount == 1;
-            if (!ballToPlay || simTime < contactTime)
-            {
-                return;
-            }
-
-            // Une seule tentative par balle : s'il n'y arrive pas, la balle rebondit une seconde fois.
-            hasContact = false;
-            if (!opponent.CanReach(ball.Position, config.playerSideOffset, config.playerReach))
-            {
-                return;
-            }
-
-            bool stretched = opponent.IsStretched(simTime, config.playerSideOffset, level);
-            AiShot shot = opponent.ChooseShot(ball.Position, playerPosition, stretched, level, config, ballSettings, court);
-            ball.Velocity = shot.Solution.Velocity;
-            ball.Spin = shot.Solution.Spin;
-            OpponentShots++;
-            opponentSwingTime = Time.unscaledTime;
-            OnBallHit(Side.Opponent);
-            BallHit?.Invoke(new HitInfo
-            {
-                ByPlayer = false,
-                Power = Mathf.InverseLerp(config.shotSpeedMin, config.shotSpeedMax, shot.Solution.Speed),
-                Spin = SpinSign(shot.Solution),
-                Speed = shot.Solution.Speed,
-                Point = ball.Position,
-            });
-        }
-
-        /// <summary>Effet d'une trajectoire, de -1 (slice) à +1 (lift), d'après le sens de rotation de la balle.</summary>
-        float SpinSign(ShotSolution solution)
-        {
-            var horizontal = new Vector3(solution.Velocity.x, 0f, solution.Velocity.z);
-            if (horizontal.sqrMagnitude < 1e-4f)
-            {
-                return 0f;
-            }
-
-            // Une balle liftée tourne autour de l'axe « haut × direction ».
-            float rate = Vector3.Dot(solution.Spin, Vector3.Cross(Vector3.up, horizontal.normalized));
-            float full = Mathf.Max(config.liftRpmMax, 1f) * 2f * Mathf.PI / 60f;
-            return Mathf.Clamp(rate / full, -1f, 1f);
-        }
-
-        // ---------------------------------------------------------------- Annonces
-
-        void Announce(MessageTone tone, string title, string subtitle, float duration, int side = -1, bool persistent = false)
-        {
-            Announced?.Invoke(new Announcement
-            {
-                Title = title,
-                Subtitle = subtitle,
-                Tone = tone,
-                Duration = duration,
-                Side = side,
-                Persistent = persistent,
-            });
-        }
-
-        /// <summary>Swing du joueur qui ne touche pas de balle.</summary>
-        void Whiff(string detail)
-        {
-            Whiffed?.Invoke(detail);
-        }
-
-        static string Trim(string sentence)
-        {
-            return sentence.TrimEnd('.', ' ');
         }
     }
 }

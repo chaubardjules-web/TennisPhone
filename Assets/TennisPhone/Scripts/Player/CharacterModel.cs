@@ -2,15 +2,31 @@ using UnityEngine;
 
 namespace TennisPhone
 {
+    /// <summary>Apparence d'un personnage : couleurs, coiffe, taille.</summary>
+    public struct CharacterLook
+    {
+        public Color Skin;
+        public Color Hair;
+        public Color Jersey;
+
+        /// <summary>Couleur du camp : short, bande du maillot, coiffe, bracelet.</summary>
+        public Color Accent;
+
+        /// <summary>Vrai : casquette à l'envers ; faux : bandeau.</summary>
+        public bool Cap;
+
+        public float Scale;
+    }
+
     /// <summary>
     /// Personnage de dessin animé, fait de formes simples : grosse tête ronde, deux yeux, des
     /// joues roses, un corps compact, des bras reliés au corps et de grandes mains.
     /// Dessin original : il ne reprend aucun personnage existant.
-    /// Les deux camps ont la même construction ; ils se distinguent par la taille, les couleurs
-    /// et la coiffe (casquette à l'envers pour le joueur, bandeau pour l'adversaire).
-    /// Origine entre les pieds, au sol. Le personnage regarde vers +z ; l'adversaire est
-    /// retourné. Aucun squelette : trois mouvements appliqués par le code (respiration, course,
-    /// bras qui suit la raquette).
+    /// Tous ont la même construction ; ils se distinguent par la taille, les couleurs
+    /// et la coiffe (casquette à l'envers ou bandeau).
+    /// Origine entre les pieds, au sol. Le personnage regarde vers +z, ou vers -z s'il joue de
+    /// l'autre côté du filet. Aucun squelette : quelques mouvements appliqués par le code
+    /// (respiration, course, saut de joie, bras qui suit la raquette, bras libre qui se lève).
     /// </summary>
     public sealed class CharacterModel
     {
@@ -58,25 +74,22 @@ namespace TennisPhone
 
         public Transform Root => root;
 
-        CharacterModel(string name, bool opponent, Handedness handedness)
+        CharacterModel(string name, CharacterLook look, Handedness handedness, bool facingBack)
         {
             dominant = handedness == Handedness.Right ? 1f : -1f;
 
-            Color skin = opponent ? SkinTones[2] : SkinTones[1];
-            Color jersey = opponent ? Palette.Lavande : Palette.Creme;
-            Color team = opponent ? Palette.Prune : Palette.Framboise;
+            Color skin = look.Skin;
+            Color jersey = look.Jersey;
+            Color team = look.Accent;
 
             root = new GameObject(name).transform;
-            if (opponent)
+            if (facingBack)
             {
-                // Un peu plus grand, et tourné vers le joueur.
+                // De l'autre côté du filet : tourné vers le camp d'en face.
                 root.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                root.localScale = Vector3.one * 1.14f;
             }
-            else
-            {
-                root.localScale = Vector3.one * 1.08f;
-            }
+
+            root.localScale = Vector3.one * (look.Scale > 0f ? look.Scale : 1.08f);
 
             body = Group(root, "Corps");
             upper = Group(body, "Buste");
@@ -91,16 +104,16 @@ namespace TennisPhone
             Part(PrimitiveType.Capsule, upper, "Torse", new Vector3(0f, 0.86f, 0f), new Vector3(0.4f, 0.27f, 0.31f), jersey);
             Part(PrimitiveType.Cylinder, upper, "Bande du maillot", new Vector3(0f, 0.9f, 0f), new Vector3(0.415f, 0.055f, 0.322f), team);
 
-            BuildHead(upper, skin, opponent ? Palette.PruneNuit : HairTones[1]);
-            if (opponent)
+            BuildHead(upper, skin, look.Hair);
+            if (look.Cap)
             {
-                Part(PrimitiveType.Cylinder, upper, "Bandeau", new Vector3(0f, HeadHeight + 0.12f, -0.02f), new Vector3(0.457f, 0.022f, 0.45f), Palette.Creme);
+                // Casquette portée à l'envers : la visière pointe vers l'arrière.
+                Part(PrimitiveType.Sphere, upper, "Casquette", new Vector3(0f, HeadHeight + 0.12f, 0f), new Vector3(0.49f, 0.3f, 0.47f), team);
+                Part(PrimitiveType.Cube, upper, "Visière", new Vector3(0f, HeadHeight + 0.1f, -0.27f), new Vector3(0.26f, 0.02f, 0.18f), team);
             }
             else
             {
-                // Casquette portée à l'envers : la visière pointe vers la caméra.
-                Part(PrimitiveType.Sphere, upper, "Casquette", new Vector3(0f, HeadHeight + 0.12f, 0f), new Vector3(0.49f, 0.3f, 0.47f), team);
-                Part(PrimitiveType.Cube, upper, "Visière", new Vector3(0f, HeadHeight + 0.1f, -0.27f), new Vector3(0.26f, 0.02f, 0.18f), team);
+                Part(PrimitiveType.Cylinder, upper, "Bandeau", new Vector3(0f, HeadHeight + 0.12f, -0.02f), new Vector3(0.457f, 0.022f, 0.45f), team);
             }
 
             racketArm = Part(PrimitiveType.Capsule, body, "Bras de la raquette", Vector3.zero, Vector3.one * ArmThickness, skin);
@@ -110,19 +123,52 @@ namespace TennisPhone
             freeArm = Part(PrimitiveType.Capsule, body, "Bras libre", Vector3.zero, Vector3.one * ArmThickness, skin);
             freeHand = Part(PrimitiveType.Sphere, body, "Main libre", Vector3.zero, Vector3.one * HandSize, skin);
 
-            Pose(root.TransformPoint(new Vector3(dominant * 0.33f, 0.88f, 0.15f)));
+            Pose(root.TransformPoint(new Vector3(dominant * 0.33f, 0.88f, 0.15f)), 0f);
         }
 
-        /// <summary>Le joueur : maillot crème, accents framboise, casquette à l'envers.</summary>
-        public static CharacterModel BuildPlayer(Handedness handedness)
+        /// <summary>Construit un personnage.</summary>
+        /// <param name="facingBack">Vrai s'il joue du côté z positif : il regarde vers -z.</param>
+        public static CharacterModel Build(string name, CharacterLook look, Handedness handedness, bool facingBack)
         {
-            return new CharacterModel("Joueur", false, handedness);
+            return new CharacterModel(name, look, handedness, facingBack);
         }
 
-        /// <summary>L'adversaire : maillot lavande, accents prune, bandeau.</summary>
-        public static CharacterModel BuildOpponent()
+        /// <summary>Apparence du personnage d'un camp (0 ou 1) et d'une place dans l'équipe (0 ou 1).</summary>
+        public static CharacterLook LookFor(int team, int seat)
         {
-            return new CharacterModel("Adversaire", true, Handedness.Right);
+            Color jersey = team == 0 ? Palette.Creme : Palette.Lavande;
+            Color accent = team == 0 ? Palette.Framboise : Palette.Prune;
+            var look = new CharacterLook
+            {
+                Jersey = jersey,
+                Accent = accent,
+                Cap = team == 0,
+                Scale = 1.1f,
+                Skin = SkinTones[team == 0 ? 1 : 2],
+                Hair = team == 0 ? HairTones[1] : Palette.PruneNuit,
+            };
+
+            if (seat == 1)
+            {
+                // Le partenaire porte les couleurs du camp inversées, et l'autre coiffe.
+                look.Jersey = accent;
+                look.Accent = jersey;
+                look.Cap = !look.Cap;
+                look.Skin = SkinTones[team == 0 ? 3 : 0];
+                look.Hair = team == 0 ? HairTones[0] : HairTones[3];
+                look.Scale = 1.06f;
+            }
+
+            return look;
+        }
+
+        /// <summary>Retire le personnage de la scène.</summary>
+        public void Destroy()
+        {
+            if (root != null)
+            {
+                Object.Destroy(root.gameObject);
+            }
         }
 
         /// <summary>Tête ronde avec ses cheveux, ses yeux et ses joues. Sert aussi au public.</summary>
@@ -168,9 +214,10 @@ namespace TennisPhone
         /// </summary>
         /// <param name="position">Position des pieds.</param>
         /// <param name="velocity">Vitesse de déplacement, en m/s.</param>
-        public void Move(Vector3 position, Vector3 velocity, float deltaTime)
+        /// <param name="hop">Hauteur d'un saut de joie, en mètres (0 : au sol).</param>
+        public void Move(Vector3 position, Vector3 velocity, float deltaTime, float hop = 0f)
         {
-            root.position = position;
+            root.position = position + new Vector3(0f, Mathf.Max(0f, hop), 0f);
 
             velocity.y = 0f;
             float speed = velocity.magnitude;
@@ -189,9 +236,10 @@ namespace TennisPhone
                 BreathHeight * (1f - running) * Mathf.Sin(2f * Mathf.PI * BreathFrequency * phase), 0f);
         }
 
-        /// <summary>Tend le bras de la raquette vers la main, et laisse l'autre au repos.</summary>
+        /// <summary>Tend le bras de la raquette vers la main ; l'autre bras est au repos ou se lève.</summary>
         /// <param name="racketGrip">Position du bout du manche de la raquette, dans le monde.</param>
-        public void Pose(Vector3 racketGrip)
+        /// <param name="freeLift">Bras libre : 0 au repos, 1 levé au-dessus de la tête (lancer, joie).</param>
+        public void Pose(Vector3 racketGrip, float freeLift = 0f)
         {
             Vector3 lift = upper.localPosition;
             Vector3 shoulder = new Vector3(dominant * ShoulderWidth, ShoulderHeight, 0f) + lift;
@@ -216,8 +264,10 @@ namespace TennisPhone
 
             Vector3 freeShoulder = new Vector3(-dominant * ShoulderWidth, ShoulderHeight, 0f) + lift;
             Vector3 freeRest = new Vector3(-dominant * 0.29f, 0.72f, 0.05f) + lift * 0.5f;
-            Segment(freeArm, freeShoulder, freeRest);
-            freeHand.localPosition = freeRest;
+            Vector3 freeUp = new Vector3(-dominant * 0.3f, 1.62f, 0.16f) + lift;
+            Vector3 freeTarget = Vector3.Lerp(freeRest, freeUp, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(freeLift)));
+            Segment(freeArm, freeShoulder, freeTarget);
+            freeHand.localPosition = freeTarget;
         }
 
         /// <summary>Place une capsule entre deux points du corps.</summary>

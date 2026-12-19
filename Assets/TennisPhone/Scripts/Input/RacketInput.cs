@@ -4,11 +4,12 @@ using UnityEngine;
 namespace TennisPhone
 {
     /// <summary>
-    /// Entrée « raquette » du jeu. Réunit deux sources, actives en même temps :
-    /// - le téléphone, dont les capteurs passent par le détecteur de swing ;
-    /// - le clavier et la souris, pour tester sans téléphone
+    /// Entrée « raquette » d'un joueur. Réunit deux sources, actives en même temps :
+    /// - son téléphone (celui de la place « Slot »), dont les capteurs passent par le détecteur de swing ;
+    /// - le clavier et la souris si « Keyboard » est vrai, pour tester sans téléphone
     ///   (clic gauche : coup droit, clic droit : revers, espace : coup droit de puissance fixe,
     ///   flèche haut maintenue : lift, flèche bas maintenue : slice).
+    /// Il y en a une par joueur : celle de la scène pour le joueur 1, les autres créées au lancement.
     /// </summary>
     public sealed class RacketInput : MonoBehaviour
     {
@@ -43,8 +44,20 @@ namespace TennisPhone
 
         public GameplayConfig Config => config;
 
-        /// <summary>Vrai quand un téléphone envoie des mesures.</summary>
-        public bool HasPhone => link != null && link.HasSample;
+        /// <summary>Place du téléphone écouté (0 à 3).</summary>
+        public int Slot { get; set; }
+
+        /// <summary>Vrai si le clavier et la souris pilotent aussi ce joueur.</summary>
+        public bool Keyboard { get; set; } = true;
+
+        /// <summary>Main qui tient le téléphone de ce joueur.</summary>
+        public Handedness Handedness { get; set; } = Handedness.Right;
+
+        /// <summary>Vrai quand le téléphone de ce joueur envoie des mesures.</summary>
+        public bool HasPhone => link != null && link.HasSampleOf(Slot);
+
+        /// <summary>Instant (Time.unscaledTime) du dernier geste de ce joueur, toutes sources confondues.</summary>
+        public float LastActivityTime { get; private set; } = -100f;
 
         public bool HasFrame { get; private set; }
 
@@ -72,7 +85,7 @@ namespace TennisPhone
             {
                 if (HasPhone)
                 {
-                    return yawOffset * DeviceOrientationMath.ToUnityRotation(link.Latest.Orientation);
+                    return yawOffset * DeviceOrientationMath.ToUnityRotation(link.LatestOf(Slot).Orientation);
                 }
 
                 return Quaternion.Euler(-55f, 0f, 0f);
@@ -82,26 +95,41 @@ namespace TennisPhone
         public void SetConfig(GameplayConfig value)
         {
             config = value;
+            if (config != null && detector == null)
+            {
+                Handedness = config.handedness;
+                detector = new SwingDetector(Settings());
+            }
+        }
+
+        /// <summary>Ajoute à « host » l'entrée d'un joueur de plus, pilotée par le téléphone de cette place seulement.</summary>
+        public static RacketInput Create(GameObject host, GameplayConfig config, int slot)
+        {
+            RacketInput input = host.AddComponent<RacketInput>();
+            input.Slot = slot;
+            input.Keyboard = false;
+            input.SetConfig(config);
+            return input;
+        }
+
+        SwingSettings Settings()
+        {
+            SwingSettings settings = config.ToSwingSettings();
+            settings.Handedness = Handedness;
+            return settings;
         }
 
         void Awake()
         {
             link = GetComponent<PhoneLink>();
-            if (config == null)
-            {
-                Debug.LogError("[TennisPhone] RacketInput n'a pas de GameplayConfig.");
-                enabled = false;
-                return;
-            }
-
-            detector = new SwingDetector(config.ToSwingSettings());
+            SetConfig(config);
         }
 
         void OnEnable()
         {
             if (link != null)
             {
-                link.SampleReceived += OnSample;
+                link.SlotSampleReceived += OnSample;
             }
 
             lastMousePosition = Input.mousePosition;
@@ -111,14 +139,19 @@ namespace TennisPhone
         {
             if (link != null)
             {
-                link.SampleReceived -= OnSample;
+                link.SlotSampleReceived -= OnSample;
             }
         }
 
-        void OnSample(SensorSample sample)
+        void OnSample(int slot, SensorSample sample)
         {
+            if (slot != Slot || detector == null)
+            {
+                return;
+            }
+
             // Relu à chaque mesure : un réglage modifié dans l'inspecteur s'applique tout de suite.
-            detector.Settings = config.ToSwingSettings();
+            detector.Settings = Settings();
 
             MotionFrame frame = PhoneMotion.ToFrame(sample);
             LatestFrame = frame;
@@ -129,6 +162,7 @@ namespace TennisPhone
             if (tossDetector.Process(frame.TopElevation, frame.TimeSeconds))
             {
                 LastTossRate = tossDetector.RaiseRate;
+                LastActivityTime = Time.unscaledTime;
                 Tossed?.Invoke(Mathf.InverseLerp(config.tossRateMin, config.tossRateMax, tossDetector.RaiseRate));
             }
 
@@ -140,9 +174,9 @@ namespace TennisPhone
 
             // Âge du pic : via la synchronisation d'horloge si elle est disponible,
             // sinon d'après l'horloge du téléphone seule (sans le délai réseau).
-            if (link.RoundTripMs >= 0f)
+            if (link.RoundTripOf(Slot) >= 0f)
             {
-                double peakServerMs = swing.PeakTimeSeconds * 1000.0 + link.ClockOffsetMs;
+                double peakServerMs = swing.PeakTimeSeconds * 1000.0 + link.ClockOffsetOf(Slot);
                 swing.AgeSeconds = Mathf.Max(0f, (float)((link.ServerNowMs - peakServerMs) / 1000.0));
             }
             else
@@ -150,6 +184,7 @@ namespace TennisPhone
                 swing.AgeSeconds = Mathf.Max(0f, (float)(frame.TimeSeconds - swing.PeakTimeSeconds));
             }
 
+            LastActivityTime = Time.unscaledTime;
             if (update == SwingUpdate.Impact)
             {
                 Swung?.Invoke(swing);
@@ -162,6 +197,11 @@ namespace TennisPhone
 
         void Update()
         {
+            if (!Keyboard || config == null)
+            {
+                return;
+            }
+
             UpdateMouseSpeed();
 
             if (Input.GetKeyDown(KeyCode.R))
@@ -172,6 +212,7 @@ namespace TennisPhone
             if (Input.GetKeyDown(KeyCode.UpArrow))
             {
                 // Au clavier, la flèche haut lance la balle de service, à hauteur moyenne.
+                LastActivityTime = Time.unscaledTime;
                 Tossed?.Invoke(config.tossDefaultStrength);
             }
 
@@ -200,7 +241,7 @@ namespace TennisPhone
                 return;
             }
 
-            float yaw = DeviceOrientationMath.ToUnityRotation(link.Latest.Orientation).eulerAngles.y;
+            float yaw = DeviceOrientationMath.ToUnityRotation(link.LatestOf(Slot).Orientation).eulerAngles.y;
             yawOffset = Quaternion.Euler(0f, -yaw, 0f);
         }
 
@@ -236,6 +277,7 @@ namespace TennisPhone
                 spin = -config.keyboardSpin;
             }
 
+            LastActivityTime = Time.unscaledTime;
             Swung?.Invoke(new SwingEvent
             {
                 Id = nextManualId--,

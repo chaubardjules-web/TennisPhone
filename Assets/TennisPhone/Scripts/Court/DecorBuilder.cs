@@ -21,6 +21,9 @@ namespace TennisPhone
 
         /// <summary>Spectateurs assis dans les tribunes : ils sautent de joie à la fin d'un point.</summary>
         public readonly List<Transform> Spectators = new List<Transform>();
+
+        /// <summary>Pancartes tenues par le public : elles se lèvent quand il s'exclame.</summary>
+        public readonly List<Transform> Signs = new List<Transform>();
     }
 
     /// <summary>
@@ -28,8 +31,10 @@ namespace TennisPhone
     /// « Soir des lampions » : pré, haies, peupliers, tilleuls, gradins vides, parasols.
     /// « Stade de jour » : tribunes en bois sur trois côtés, sièges de couleur, public, arbres, ciel bleu.
     /// Dans les deux : chaise d'arbitre, guirlandes de lampions, collines, nuages et ciel.
-    /// Aucun logo ; le public est fait de personnages originaux en formes simples. Tout est fait de formes simples sans collision : rien ne
-    /// change à la physique de la balle.
+    /// Le décor est le même des deux côtés du filet : en écran scindé, chaque camp a sa vue.
+    /// Le public est fait de personnages originaux en formes simples ; des bandeaux et des
+    /// pancartes portent le nom « Deloitte Digital ». Tout est fait de formes simples sans
+    /// collision : rien ne change à la physique de la balle.
     /// </summary>
     public static class DecorBuilder
     {
@@ -38,13 +43,20 @@ namespace TennisPhone
         const float LanternDiameter = 0.34f;
         const int CableSegments = 8;
 
-        public static DecorVisual Build(Camera view, Ambiance ambiance)
+        /// <summary>Distance du filet aux haies du fond et aux tribunes du fond.</summary>
+        const float BackHedgeZ = 25.4f;
+        const float BackStandZ = 26.8f;
+
+        /// <summary>Les deux bouts du court : le décor est construit de chaque côté du filet.</summary>
+        static readonly float[] Ends = { -1f, 1f };
+
+        public static DecorVisual Build(Ambiance ambiance)
         {
             bool day = ambiance == Ambiance.Jour;
             var decor = new DecorVisual { Root = new GameObject("Décor").transform };
             Transform root = decor.Root;
 
-            CourtBuilder.Box(root, "Pré", new Vector3(0f, -0.11f, 40f), new Vector3(360f, 0.1f, 300f),
+            CourtBuilder.Box(root, "Pré", new Vector3(0f, -0.11f, 0f), new Vector3(360f, 0.1f, 420f),
                 day ? Palette.PreJour : Palette.Pre);
 
             BuildHedges(Group(root, "Haies"), !day);
@@ -61,17 +73,14 @@ namespace TennisPhone
                 BuildParasols(Group(root, "Parasols"));
             }
 
+            BuildBoards(Group(root, "Bandeaux"), day);
             BuildUmpireChair(Group(root, "Chaise d'arbitre"));
 
             // De jour, les lampions sont presque éteints et leurs poteaux passent derrière les tribunes.
             decor.LanternGlow = day ? 0.25f : 0.9f;
-            BuildLanterns(decor, Group(root, "Lampions"), day ? 13.5f : 11.6f);
+            BuildLanterns(decor, Group(root, "Lampions"), day ? 13.9f : 11.6f);
             BuildDistance(Group(root, "Lointain"), day);
-            if (view != null)
-            {
-                BuildSky(view, day);
-            }
-
+            BuildSky(Group(root, "Ciel"), day);
             return decor;
         }
 
@@ -89,11 +98,15 @@ namespace TennisPhone
 
         // ---------------------------------------------------------------- Fond sombre
 
-        /// <summary>La haie du fond est le fond sombre sur lequel la balle se détache.</summary>
+        /// <summary>Les haies du fond sont le fond sombre sur lequel la balle se détache, dans chaque vue.</summary>
         static void BuildHedges(Transform parent, bool sides)
         {
-            CourtBuilder.Box(parent, "Haie du fond", new Vector3(0f, 1.3f, 24.6f), new Vector3(30f, 2.6f, 1.4f), Palette.Haie);
-            CourtBuilder.Box(parent, "Dessus de la haie du fond", new Vector3(0f, 2.63f, 24.6f), new Vector3(30f, 0.06f, 1.4f), Palette.HaieClaire);
+            foreach (float end in Ends)
+            {
+                CourtBuilder.Box(parent, "Haie du fond", new Vector3(0f, 1.3f, end * BackHedgeZ), new Vector3(30f, 2.6f, 1.4f), Palette.Haie);
+                CourtBuilder.Box(parent, "Dessus de la haie du fond", new Vector3(0f, 2.63f, end * BackHedgeZ), new Vector3(30f, 0.06f, 1.4f), Palette.HaieClaire);
+            }
+
             if (!sides)
             {
                 return;
@@ -101,8 +114,40 @@ namespace TennisPhone
 
             foreach (float side in new[] { -1f, 1f })
             {
-                CourtBuilder.Box(parent, "Haie de côté", new Vector3(side * 12.6f, 0.9f, 1f), new Vector3(1.2f, 1.8f, 48f), Palette.Haie);
-                CourtBuilder.Box(parent, "Dessus de la haie de côté", new Vector3(side * 12.6f, 1.83f, 1f), new Vector3(1.2f, 0.06f, 48f), Palette.HaieClaire);
+                CourtBuilder.Box(parent, "Haie de côté", new Vector3(side * 12.6f, 0.9f, 0f), new Vector3(1.2f, 1.8f, 52f), Palette.Haie);
+                CourtBuilder.Box(parent, "Dessus de la haie de côté", new Vector3(side * 12.6f, 1.83f, 0f), new Vector3(1.2f, 0.06f, 52f), Palette.HaieClaire);
+            }
+        }
+
+        /// <summary>
+        /// Bandeaux bas le long du court, comme autour d'un court de tournoi : panneaux sombres,
+        /// texte clair. Ceux du fond restent dans les coins, hors du trajet de la balle à l'écran.
+        /// </summary>
+        static void BuildBoards(Transform parent, bool day)
+        {
+            Color board = Palette.Encre;
+            Color text = Palette.Creme;
+            var size = new Vector2(5.2f, 0.8f);
+            float x = day ? 7.75f : 8.05f;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                // Face avant tournée vers le court.
+                Quaternion rotation = Quaternion.LookRotation(Vector3.right * side);
+                foreach (float z in new[] { -13.5f, -4.5f, 4.5f, 13.5f })
+                {
+                    SignBuilder.Board(parent, "Bandeau de côté", new Vector3(side * x, 0.45f, z), rotation, size,
+                        SignBuilder.DeloitteDigital, board, text);
+                }
+            }
+
+            foreach (float end in Ends)
+            {
+                Quaternion rotation = Quaternion.LookRotation(Vector3.forward * end);
+                foreach (float corner in new[] { -1f, 1f })
+                {
+                    SignBuilder.Board(parent, "Bandeau du fond", new Vector3(corner * 10.2f, 1.25f, end * (BackHedgeZ - 0.74f)),
+                        rotation, new Vector2(6f, 1f), SignBuilder.DeloitteDigital, board, text);
+                }
             }
         }
 
@@ -112,11 +157,11 @@ namespace TennisPhone
             // Graine fixe : le décor est identique à chaque lancement.
             var random = new System.Random(7);
             int index = 0;
-            for (int row = 0; row < 2; row++)
+            for (int row = 0; row < 4; row++)
             {
-                float z = row == 0 ? 29f : 33f;
-                float firstX = row == 0 ? -16f : -14f;
-                int count = row == 0 ? 9 : 8;
+                float z = (row < 2 ? 1f : -1f) * (row % 2 == 0 ? 29.5f : 33.5f);
+                float firstX = row % 2 == 0 ? -16f : -14f;
+                int count = row % 2 == 0 ? 9 : 8;
                 for (int i = 0; i < count; i++)
                 {
                     float x = firstX + 4f * i;
@@ -135,6 +180,7 @@ namespace TennisPhone
             {
                 new Vector2(-19f, -4f), new Vector2(-21f, 9f), new Vector2(-19f, 21f),
                 new Vector2(19f, 3f), new Vector2(21f, 15f),
+                new Vector2(-20f, -17f), new Vector2(20f, -10f), new Vector2(19f, -23f),
             };
 
             foreach (Vector2 spot in spots)
@@ -156,15 +202,31 @@ namespace TennisPhone
             Color[] light = { Palette.BoisClair, Palette.BoisMiel };
             Color[] dark = { Palette.BoisFonce, Palette.TribuneSombre };
 
-            Stand(decor, Group(parent, "Tribune de gauche"), new Vector3(-8.15f, 0f, 4f), Vector3.left, 36f, 5, 0f, 0.45f,
+            Stand(decor, Group(parent, "Tribune de gauche"), new Vector3(-8.15f, 0f, 0f), Vector3.left, 40f, 5, 0f, 0.45f,
                 light, Palette.BoisFonce, random);
-            Stand(decor, Group(parent, "Tribune de droite"), new Vector3(8.15f, 0f, 4f), Vector3.right, 36f, 5, 0f, 0.45f,
+            Stand(decor, Group(parent, "Tribune de droite"), new Vector3(8.15f, 0f, 0f), Vector3.right, 40f, 5, 0f, 0.45f,
                 light, Palette.BoisFonce, random);
 
-            // Posée sur un socle : seul ce qui dépasse de la haie du fond se voit.
-            Stand(decor, Group(parent, "Tribune du fond"), new Vector3(0f, 0f, 26f), Vector3.forward, 30f, 6, 2.4f, 0.5f,
-                dark, Palette.TribuneSombre, random);
+            // Posées sur un socle : seul ce qui dépasse de la haie du fond se voit.
+            foreach (float end in Ends)
+            {
+                Stand(decor, Group(parent, "Tribune du fond"), new Vector3(0f, 0f, end * BackStandZ), Vector3.forward * end,
+                    30f, 6, 2.4f, 0.5f, dark, Palette.TribuneSombre, random);
+            }
         }
+
+        /// <summary>Nombre de groupes de spectateurs par tribune : chacun saute à son rythme.</summary>
+        const int CrowdGroups = 7;
+
+        /// <summary>Hauteur d'une pancarte au repos, au-dessus du siège de celui qui la tient.</summary>
+        public const float SignRestHeight = 0.62f;
+
+        /// <summary>Textes des pancartes du public. Une sur deux porte le nom de la maison.</summary>
+        static readonly string[] SignTexts =
+        {
+            SignBuilder.DeloitteDigital, "ALLEZ !", SignBuilder.DeloitteDigital, "QUEL POINT !",
+            SignBuilder.DeloitteDigital, "#TeamDigital", SignBuilder.DeloitteDigital, "ON Y CROIT",
+        };
 
         /// <summary>Une tribune : des marches qui montent vers l'extérieur, des sièges, un mur de fond.</summary>
         /// <param name="inner">Milieu du bord intérieur, au sol.</param>
@@ -186,6 +248,14 @@ namespace TennisPhone
             Quaternion rotation = Quaternion.LookRotation(outward);
             Vector3 along = rotation * Vector3.right;
             int seats = Mathf.FloorToInt(length / seatSpacing) - 1;
+
+            // Le public est fusionné en quelques groupes ; chacun saute d'un bloc quand il s'exclame.
+            bool merged = CrowdMesh.Material != null;
+            var crowd = new CrowdMesh[CrowdGroups];
+            for (int i = 0; i < crowd.Length; i++)
+            {
+                crowd[i] = new CrowdMesh();
+            }
 
             for (int tier = 0; tier < tiers; tier++)
             {
@@ -216,11 +286,39 @@ namespace TennisPhone
                     // Deux sièges sur trois sont occupés ; le spectateur regarde le court.
                     if (random.Next(3) != 0)
                     {
-                        decor.Spectators.Add(CharacterModel.BuildSpectator(parent, position + Vector3.up * 0.035f, -outward,
-                            clothes[random.Next(clothes.Length)],
-                            CharacterModel.SkinTones[random.Next(CharacterModel.SkinTones.Length)],
-                            CharacterModel.HairTones[random.Next(CharacterModel.HairTones.Length)]));
+                        Color outfit = clothes[random.Next(clothes.Length)];
+                        Color skin = CharacterModel.SkinTones[random.Next(CharacterModel.SkinTones.Length)];
+                        Color hair = CharacterModel.HairTones[random.Next(CharacterModel.HairTones.Length)];
+                        if (merged)
+                        {
+                            crowd[random.Next(crowd.Length)].AddSpectator(position + Vector3.up * 0.035f, -outward, outfit, skin, hair);
+                        }
+                        else
+                        {
+                            decor.Spectators.Add(CharacterModel.BuildSpectator(parent, position + Vector3.up * 0.035f, -outward,
+                                outfit, skin, hair));
+                        }
+
+                        // De temps en temps, un spectateur tient une pancarte au-dessus de sa tête.
+                        if (tier >= 1 && random.Next(11) == 0)
+                        {
+                            string text = SignTexts[decor.Signs.Count % SignTexts.Length];
+                            bool brand = text == SignBuilder.DeloitteDigital;
+                            Transform sign = SignBuilder.Board(parent, "Pancarte", position + Vector3.up * SignRestHeight,
+                                Quaternion.LookRotation(outward), new Vector2(1.25f, 0.5f), text,
+                                brand ? Palette.Encre : Palette.Blanc, brand ? Palette.Blanc : Palette.Encre);
+                            decor.Signs.Add(sign);
+                        }
                     }
+                }
+            }
+
+            for (int i = 0; i < crowd.Length; i++)
+            {
+                Transform group = crowd[i].Build(parent, "Public " + (i + 1));
+                if (group != null)
+                {
+                    decor.Spectators.Add(group);
                 }
             }
 
@@ -235,9 +333,11 @@ namespace TennisPhone
         {
             var lindens = new[]
             {
-                new Vector2(-18f, -4f), new Vector2(-19.5f, 7f), new Vector2(-18f, 18f), new Vector2(-20f, 29f),
-                new Vector2(18f, -1f), new Vector2(19.5f, 10f), new Vector2(18f, 21f), new Vector2(20f, 31f),
-                new Vector2(-11f, 38f), new Vector2(-1f, 39f), new Vector2(9f, 38f),
+                new Vector2(-18f, -6f), new Vector2(-19.5f, 6f), new Vector2(-18f, 18f), new Vector2(-20f, 30f),
+                new Vector2(18f, -1f), new Vector2(19.5f, 10f), new Vector2(18f, 21f), new Vector2(20f, 32f),
+                new Vector2(-11f, 39f), new Vector2(-1f, 40f), new Vector2(9f, 39f),
+                new Vector2(-19.5f, -18f), new Vector2(-18f, -30f), new Vector2(19f, -12f), new Vector2(18f, -24f),
+                new Vector2(20f, -34f), new Vector2(-10f, -39f), new Vector2(0f, -40f), new Vector2(10f, -39f),
             };
 
             var random = new System.Random(7);
@@ -249,10 +349,13 @@ namespace TennisPhone
                     new Vector3(6f * k, 5.5f * k, 6f * k), Palette.Tilleul);
             }
 
-            foreach (float x in new[] { -15.5f, -6f, 4f, 14.5f })
+            foreach (float end in Ends)
             {
-                Part(PrimitiveType.Cylinder, parent, "Tronc", new Vector3(x, 1.2f, 43f), new Vector3(0.5f, 1.2f, 0.5f), Palette.Tronc);
-                Part(PrimitiveType.Capsule, parent, "Feuillage", new Vector3(x, 6f, 43f), new Vector3(3.2f, 4.2f, 3.2f), Palette.Peuplier);
+                foreach (float x in new[] { -15.5f, -6f, 4f, 14.5f })
+                {
+                    Part(PrimitiveType.Cylinder, parent, "Tronc", new Vector3(x, 1.2f, end * 44f), new Vector3(0.5f, 1.2f, 0.5f), Palette.Tronc);
+                    Part(PrimitiveType.Capsule, parent, "Feuillage", new Vector3(x, 6f, end * 44f), new Vector3(3.2f, 4.2f, 3.2f), Palette.Peuplier);
+                }
             }
         }
 
@@ -301,7 +404,7 @@ namespace TennisPhone
         /// <summary>Chaise d'arbitre vide, dans l'axe du filet.</summary>
         static void BuildUmpireChair(Transform parent)
         {
-            const float x = 6.3f;
+            const float x = 7.05f;
             foreach (float dx in new[] { -0.3f, 0.3f })
             {
                 foreach (float dz in new[] { -0.3f, 0.3f })
@@ -339,7 +442,7 @@ namespace TennisPhone
                 decor.LanternMaterials[i] = Palette.NewLumineux(body, colors[i] * decor.LanternGlow);
             }
 
-            float[] postZ = { -16f, 2f, 20f };
+            float[] postZ = { -19f, 0f, 19f };
             foreach (float side in new[] { -1f, 1f })
             {
                 foreach (float z in postZ)
@@ -359,7 +462,7 @@ namespace TennisPhone
                 }
             }
 
-            Garland(decor, parent, new Vector3(-x, GarlandHeight, postZ[2]), new Vector3(x, GarlandHeight, postZ[2]), 0.9f, 10, ref index);
+            // Aucune guirlande en travers du court : elle couperait la vue de l'un des deux camps.
         }
 
         static void Garland(DecorVisual decor, Transform parent, Vector3 from, Vector3 to, float sag, int lanterns, ref int index)
@@ -402,9 +505,6 @@ namespace TennisPhone
 
         static void BuildDistance(Transform parent, bool day)
         {
-            Part(PrimitiveType.Sphere, parent, "Colline de gauche", new Vector3(-55f, -2f, 110f), new Vector3(120f, 22f, 40f), Palette.CollineProche);
-            Part(PrimitiveType.Sphere, parent, "Colline de droite", new Vector3(45f, -3f, 120f), new Vector3(150f, 30f, 40f), Palette.CollineLointaine);
-
             // Les nuages sont au-delà de la brume : leur matériau ne doit pas la subir.
             Material cloud = Palette.Voile(day ? Palette.NuageJour : Palette.Nuage);
             Vector3[] centers = day
@@ -415,28 +515,39 @@ namespace TennisPhone
                 }
                 : new[] { new Vector3(-70f, 12f, 125f), new Vector3(20f, 13f, 125f), new Vector3(80f, 11f, 125f) };
             var sizes = new[] { new Vector3(14f, 2.2f, 4f), new Vector3(20f, 3f, 4f), new Vector3(17f, 2.6f, 4f) };
-            foreach (Vector3 center in centers)
+
+            foreach (float end in Ends)
             {
-                for (int i = 0; i < 3; i++)
+                // Le paysage de l'autre bout est le même, retourné : chaque vue a ses collines à gauche et à droite.
+                Part(PrimitiveType.Sphere, parent, "Colline proche", new Vector3(-55f * end, -2f, 110f * end), new Vector3(120f, 22f, 40f), Palette.CollineProche);
+                Part(PrimitiveType.Sphere, parent, "Colline lointaine", new Vector3(45f * end, -3f, 120f * end), new Vector3(150f, 30f, 40f), Palette.CollineLointaine);
+
+                foreach (Vector3 center in centers)
                 {
-                    Transform puff = CourtBuilder.Primitive(PrimitiveType.Sphere, parent, "Nuage",
-                        center + new Vector3((i - 1) * 6f, i == 1 ? 0.6f : 0f, 0f), Quaternion.identity, sizes[i], cloud);
-                    Palette.AsVeil(puff.GetComponent<Renderer>(), cloud);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        Vector3 position = center + new Vector3((i - 1) * 6f, i == 1 ? 0.6f : 0f, 0f);
+                        Transform puff = CourtBuilder.Primitive(PrimitiveType.Sphere, parent, "Nuage",
+                            new Vector3(position.x * end, position.y, position.z * end), Quaternion.identity, sizes[i], cloud);
+                        Palette.AsVeil(puff.GetComponent<Renderer>(), cloud);
+                    }
                 }
             }
         }
 
         /// <summary>
-        /// Ciel : un grand panneau fixé à la caméra, peint d'un dégradé. Valable parce que la
-        /// caméra ne tourne pas : l'horizon est à 87,5 % de la hauteur de l'image.
+        /// Ciel : un grand panneau dressé à chaque bout du paysage, peint d'un dégradé. Valable parce
+        /// que les caméras regardent toujours dans l'axe du court ; l'horizon est à hauteur d'œil.
         /// </summary>
-        static void BuildSky(Camera view, bool day)
+        static void BuildSky(Transform parent, bool day)
         {
             Color horizon = day ? Palette.CielJourHorizon : Palette.CielHorizon;
             Color middle = day ? Color.Lerp(Palette.CielJourHorizon, Palette.CielJourHaut, 0.45f) : Palette.CielMilieu;
             Color top = day ? Palette.CielJourHaut : Palette.CielHaut;
 
+            // Un pixel par mètre de hauteur, de -40 m à 216 m.
             const int height = 256;
+            const float bottom = -40f;
             var texture = new Texture2D(4, height, TextureFormat.RGBA32, false)
             {
                 name = "Dégradé du ciel",
@@ -447,12 +558,12 @@ namespace TennisPhone
             var pixels = new Color[4 * height];
             for (int y = 0; y < height; y++)
             {
-                float v = y / (height - 1f);
-                Color color = v <= 0.875f
+                float altitude = bottom + y;
+                Color color = altitude <= 8f
                     ? horizon
-                    : v <= 0.93f
-                        ? Color.Lerp(horizon, middle, Mathf.InverseLerp(0.875f, 0.93f, v))
-                        : Color.Lerp(middle, top, Mathf.InverseLerp(0.93f, 1f, v));
+                    : altitude <= 22f
+                        ? Color.Lerp(horizon, middle, Mathf.InverseLerp(8f, 22f, altitude))
+                        : Color.Lerp(middle, top, Mathf.InverseLerp(22f, 60f, altitude));
                 for (int x = 0; x < 4; x++)
                 {
                     pixels[y * 4 + x] = color;
@@ -469,14 +580,22 @@ namespace TennisPhone
             // Dessiné en premier, derrière tout le reste.
             material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Background;
 
-            Transform sky = CourtBuilder.Primitive(PrimitiveType.Quad, view.transform, "Ciel", new Vector3(0f, 0f, 170f),
-                Quaternion.identity, new Vector3(300f, 125f, 1f), material);
-            Palette.AsVeil(sky.GetComponent<Renderer>(), material);
+            foreach (float end in Ends)
+            {
+                Transform sky = CourtBuilder.Primitive(PrimitiveType.Quad, parent, "Ciel",
+                    new Vector3(0f, bottom + height * 0.5f, end * SkyDistance),
+                    Quaternion.LookRotation(Vector3.forward * end), new Vector3(900f, height, 1f), material);
+                Palette.AsVeil(sky.GetComponent<Renderer>(), material);
+            }
         }
+
+        /// <summary>Distance du filet aux panneaux du ciel. Les caméras doivent voir au moins jusque-là.</summary>
+        public const float SkyDistance = 156f;
     }
 
     /// <summary>
-    /// Anime les lampions : léger balancement permanent, et pulsation de leur lumière à la fin d'un set.
+    /// Anime le décor : balancement des lampions, pulsation de leur lumière à la fin d'un set,
+    /// public qui sautille et lève ses pancartes quand il s'exclame.
     /// </summary>
     public sealed class DecorAnimator : MonoBehaviour
     {
@@ -492,7 +611,10 @@ namespace TennisPhone
         float pulseStart = -10f;
         bool pulsing;
         float[] seatHeights;
+        float[] signHeights;
         float cheerStart = -10f;
+        float cheerStrength = 1f;
+        float cheerDuration = CheerDuration;
         bool cheering;
 
         public void Init(DecorVisual visual)
@@ -503,13 +625,31 @@ namespace TennisPhone
             {
                 seatHeights[i] = decor.Spectators[i].localPosition.y;
             }
+
+            signHeights = new float[decor.Signs.Count];
+            for (int i = 0; i < signHeights.Length; i++)
+            {
+                signHeights[i] = decor.Signs[i].localPosition.y;
+            }
         }
 
-        /// <summary>Le public sautille pendant un instant (fin d'un point).</summary>
-        public void Cheer()
+        /// <summary>Le public s'exclame : il sautille et lève ses pancartes.</summary>
+        /// <param name="strength">1 : fin d'un point ordinaire ; 2 et plus : gros point, jeu, set.</param>
+        public void Cheer(float strength = 1f)
         {
             cheerStart = Time.time;
+            cheerStrength = Mathf.Max(0.2f, strength);
+            cheerDuration = CheerDuration * Mathf.Lerp(0.85f, 1.9f, Mathf.InverseLerp(1f, 3f, cheerStrength));
             cheering = true;
+        }
+
+        /// <summary>Écourte l'exclamation en cours (la célébration a été passée, ou le point suivant commence).</summary>
+        public void Calm()
+        {
+            if (cheering)
+            {
+                cheerDuration = Mathf.Min(cheerDuration, Time.time - cheerStart + 0.35f);
+            }
         }
 
         /// <summary>Fait pulser la lumière de tous les lampions trois fois en 1,5 s.</summary>
@@ -536,16 +676,27 @@ namespace TennisPhone
             if (cheering)
             {
                 // Chaque spectateur sautille à son rythme ; le mouvement s'éteint doucement.
-                float cheer = (time - cheerStart) / CheerDuration;
+                float elapsed = time - cheerStart;
+                float cheer = elapsed / cheerDuration;
                 cheering = cheer < 1f;
-                float strength = cheering ? 1f - cheer : 0f;
+                float fade = cheering ? Mathf.Clamp01((1f - cheer) * 2.5f) : 0f;
+                float jump = CheerHeight * Mathf.Min(cheerStrength, 2.6f) * fade;
                 for (int i = 0; i < seatHeights.Length; i++)
                 {
                     Transform spectator = decor.Spectators[i];
                     Vector3 position = spectator.localPosition;
-                    position.y = seatHeights[i]
-                        + CheerHeight * strength * Mathf.Abs(Mathf.Sin((time - cheerStart) * (7f + i % 5) + i * 0.9f));
+                    position.y = seatHeights[i] + jump * Mathf.Abs(Mathf.Sin(elapsed * (7f + i % 5) + i * 0.9f));
                     spectator.localPosition = position;
+                }
+
+                // Les pancartes montent au-dessus des têtes et s'agitent.
+                float raise = Mathf.Clamp01(elapsed / 0.25f) * fade;
+                for (int i = 0; i < signHeights.Length; i++)
+                {
+                    Transform sign = decor.Signs[i];
+                    Vector3 position = sign.localPosition;
+                    position.y = signHeights[i] + raise * (0.75f + 0.12f * Mathf.Sin(elapsed * 9f + i * 1.3f));
+                    sign.localPosition = position;
                 }
             }
 
@@ -567,6 +718,5 @@ namespace TennisPhone
                 decor.LanternMaterials[i].SetColor("_EmissionColor", decor.LanternColors[i] * glow);
             }
         }
-
     }
 }

@@ -70,6 +70,13 @@ namespace TennisPhone
 
         void OnEnable()
         {
+            // La webcam ne s'allume que si le déplacement par webcam est demandé dans les réglages.
+            if (config != null && !config.webcamMovement)
+            {
+                Error = "Déplacement par webcam coupé (réglage webcamMovement).";
+                return;
+            }
+
             StartCamera();
         }
 

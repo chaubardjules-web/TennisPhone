@@ -60,8 +60,9 @@ namespace TennisPhone
     }
 
     /// <summary>
-    /// Cerveau de l'adversaire : lit la trajectoire avec un temps de réaction et une erreur,
-    /// court vers la balle, puis choisit une frappe plus ou moins précise.
+    /// Cerveau d'un personnage joué par l'ordinateur : lit la trajectoire avec un temps de réaction
+    /// et une erreur, court vers la balle, puis choisit une frappe plus ou moins précise.
+    /// Il joue d'un côté ou de l'autre du filet selon « sign ».
     /// Sans dépendance à la scène, pour pouvoir le tester et le simuler.
     /// </summary>
     public sealed class OpponentAi
@@ -69,6 +70,8 @@ namespace TennisPhone
         const float InPositionDistance = 0.6f;
 
         readonly System.Random random;
+        readonly float sign;
+        readonly Vector3[] single = new Vector3[1];
         Vector3 readError;
         Vector3 contactPoint;
         double planTime;
@@ -77,12 +80,21 @@ namespace TennisPhone
         bool tracking;
         float hittingSide = 1f;
 
-        public OpponentAi(int seed)
+        public OpponentAi(int seed) : this(seed, 1)
+        {
+        }
+
+        /// <param name="sign">Côté du filet où il joue : +1 pour z positif, -1 pour z négatif.</param>
+        public OpponentAi(int seed, int sign)
         {
             random = new System.Random(seed);
+            this.sign = sign < 0 ? -1f : 1f;
         }
 
         public Vector3 Position { get; private set; }
+
+        /// <summary>Vrai tant qu'il a une balle à aller jouer.</summary>
+        public bool IsTracking => tracking;
 
         /// <summary>Côté (en x) où il frappe la balle par rapport à son corps.</summary>
         public float HittingSide => hittingSide;
@@ -91,6 +103,12 @@ namespace TennisPhone
         {
             Position = home;
             tracking = false;
+        }
+
+        /// <summary>Le replace à cet endroit sans rien changer à ce qu'il suit.</summary>
+        public void SetPosition(Vector3 position)
+        {
+            Position = position;
         }
 
         /// <summary>La balle vient d'être frappée vers lui : il mémorise où et quand la jouer.</summary>
@@ -146,8 +164,9 @@ namespace TennisPhone
             float remaining = Mathf.Clamp01((float)((contactTime - now) / flight));
             Vector3 perceived = contactPoint + readError * remaining;
 
-            // Il se place à côté de la balle et un peu derrière elle (z plus grand, de son côté).
-            return new Vector3(perceived.x - hittingSide * sideOffset, 0f, Mathf.Max(perceived.z + 0.25f, 1.5f));
+            // Il se place à côté de la balle et un peu derrière elle (plus loin du filet, de son côté).
+            return new Vector3(perceived.x - hittingSide * sideOffset, 0f,
+                sign * Mathf.Max(sign * perceived.z + 0.25f, 1.5f));
         }
 
         /// <summary>Point d'où part sa raquette, pour savoir s'il peut atteindre la balle.</summary>
@@ -180,20 +199,53 @@ namespace TennisPhone
         }
 
         /// <summary>
-        /// Choisit une frappe : de préférence loin du joueur, avec une erreur de visée qui dépend
-        /// du niveau et de sa position.
+        /// Choisit une frappe : de préférence loin du joueur d'en face, avec une erreur de visée
+        /// qui dépend du niveau et de sa position.
         /// </summary>
         public AiShot ChooseShot(Vector3 ballPosition, Vector3 playerPosition, bool stretched, AiLevel level,
             GameplayConfig config, in BallSettings ball, in CourtDimensions court)
         {
-            // Côté visé : le plus souvent à l'opposé du joueur.
-            float playerSide = Mathf.Abs(playerPosition.x) < 0.5f ? (Chance(0.5f) ? 1f : -1f) : Mathf.Sign(playerPosition.x);
-            float aimSide = Chance(level.awayProbability) ? -playerSide : playerSide;
+            single[0] = playerPosition;
+            return ChooseShot(ballPosition, single, 1, stretched, level, config, ball, court);
+        }
 
-            var target = new Vector3(
-                aimSide * Range(1.2f, court.HalfWidth - 0.9f),
-                0f,
-                -Range(court.HalfLength * 0.62f, court.HalfLength - 1.3f));
+        /// <summary>Choisit une frappe face à un ou deux joueurs (double) : il vise l'espace libre.</summary>
+        /// <param name="opponents">Positions des joueurs d'en face.</param>
+        /// <param name="count">Nombre de positions à lire dans « opponents ».</param>
+        public AiShot ChooseShot(Vector3 ballPosition, Vector3[] opponents, int count, bool stretched, AiLevel level,
+            GameplayConfig config, in BallSettings ball, in CourtDimensions court)
+        {
+            float aimX;
+            if (count <= 1)
+            {
+                // Côté visé : le plus souvent à l'opposé du joueur.
+                Vector3 playerPosition = opponents[0];
+                float playerSide = Mathf.Abs(playerPosition.x) < 0.5f ? (Chance(0.5f) ? 1f : -1f) : Mathf.Sign(playerPosition.x);
+                float aimSide = Chance(level.awayProbability) ? -playerSide : playerSide;
+                aimX = aimSide * Range(1.2f, court.HalfWidth - 0.9f);
+            }
+            else
+            {
+                // Double : il tire plusieurs points et garde, le plus souvent, le plus éloigné des deux joueurs.
+                float limit = court.HalfWidth - 0.9f;
+                aimX = Range(-limit, limit);
+                if (Chance(level.awayProbability))
+                {
+                    float bestGap = Gap(aimX, opponents, count);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float x = Range(-limit, limit);
+                        float gap = Gap(x, opponents, count);
+                        if (gap > bestGap)
+                        {
+                            bestGap = gap;
+                            aimX = x;
+                        }
+                    }
+                }
+            }
+
+            var target = new Vector3(aimX, 0f, -sign * Range(court.HalfLength * 0.62f, court.HalfLength - 1.3f));
 
             float speed = Range(level.shotSpeedMin, level.shotSpeedMax);
             float spinRate = Range(400f, 2200f) * 2f * Mathf.PI / 60f;
@@ -208,11 +260,22 @@ namespace TennisPhone
             Vector3 velocity = solution.Velocity;
             Vector3 horizontal = new Vector3(velocity.x, 0f, velocity.z);
             Vector3 pitchAxis = horizontal.sqrMagnitude > 1e-6f ? Vector3.Cross(Vector3.up, horizontal.normalized) : Vector3.right;
-            Quaternion rotation = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(-pitch, pitchAxis);
-            solution.Velocity = rotation * velocity;
-            solution.Spin = rotation * solution.Spin;
+            solution.Velocity = VectorMath.Rotate(VectorMath.Rotate(velocity, pitchAxis, -pitch), Vector3.up, yaw);
+            solution.Spin = VectorMath.Rotate(VectorMath.Rotate(solution.Spin, pitchAxis, -pitch), Vector3.up, yaw);
 
             return new AiShot { Target = target, Solution = solution, Sloppy = sloppy };
+        }
+
+        /// <summary>Distance en largeur entre ce point et le joueur d'en face le plus proche.</summary>
+        static float Gap(float x, Vector3[] opponents, int count)
+        {
+            float gap = float.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                gap = Mathf.Min(gap, Mathf.Abs(x - opponents[i].x));
+            }
+
+            return gap;
         }
 
         float Range(float min, float max)

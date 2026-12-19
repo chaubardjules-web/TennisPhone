@@ -11,8 +11,14 @@ namespace TennisPhone
         /// <summary>Distance du filet à la ligne de fond.</summary>
         public float HalfLength;
 
-        /// <summary>Distance de l'axe du court à la ligne de côté (simple).</summary>
+        /// <summary>Distance de l'axe du court à la ligne de côté du jeu en cours (simple ou double).</summary>
         public float HalfWidth;
+
+        /// <summary>
+        /// Distance de l'axe du court à la ligne de côté de simple : c'est elle qui borde les carrés
+        /// de service, même en double. À 0, les carrés vont jusqu'à HalfWidth.
+        /// </summary>
+        public float ServiceHalfWidth;
 
         /// <summary>Distance du filet à la ligne de service.</summary>
         public float ServiceLine;
@@ -30,7 +36,7 @@ namespace TennisPhone
             return Mathf.Lerp(NetHeightCenter, NetHeightPosts, ratio);
         }
 
-        /// <summary>Vrai si le point est dans le court de simple. Les lignes font partie du court.</summary>
+        /// <summary>Vrai si le point est dans le court. Les lignes font partie du court.</summary>
         public bool IsInside(float x, float z, float tolerance = 0f)
         {
             return Mathf.Abs(x) <= HalfWidth + tolerance && Mathf.Abs(z) <= HalfLength + tolerance;
@@ -45,8 +51,9 @@ namespace TennisPhone
         {
             float depth = z * receiverSide;
             float lateral = x * boxSide;
+            float width = ServiceHalfWidth > 0f ? ServiceHalfWidth : HalfWidth;
             return depth >= -tolerance && depth <= ServiceLine + tolerance
-                && lateral >= -tolerance && lateral <= HalfWidth + tolerance;
+                && lateral >= -tolerance && lateral <= width + tolerance;
         }
     }
 }

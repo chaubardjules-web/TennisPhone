@@ -23,10 +23,10 @@ namespace TennisPhone
 
             if (sun != null)
             {
-                // Le soleil est derrière la caméra, à gauche : tout ce qu'elle voit de face est
-                // éclairé, et les ombres du décor restent sur les abords.
+                // Le soleil vient du côté, en travers du court : les deux camps, qui se font face,
+                // sont éclairés de la même façon, chacun dans sa vue.
                 sun.type = LightType.Directional;
-                sun.transform.rotation = Quaternion.Euler(day ? 50f : 38f, 28f, 0f);
+                sun.transform.rotation = Quaternion.Euler(day ? 52f : 40f, 82f, 0f);
                 sun.color = day ? Palette.SoleilJour : Palette.Soleil;
                 // Soleil et lumière d'ambiance s'additionnent : leur somme sur le sol reste proche
                 // de 1, pour que les couleurs de la palette arrivent telles quelles à l'écran.

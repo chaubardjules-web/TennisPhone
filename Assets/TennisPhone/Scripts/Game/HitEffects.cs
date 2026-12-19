@@ -18,7 +18,7 @@ namespace TennisPhone
         const float SparkDistance = 0.5f;
         const int SparkCount = 6;
         const float RecoilDuration = 0.08f;
-        const float RecoilDistance = 0.04f;
+        const float RecoilDistance = 0.09f;
         const float BlinkStep = 0.12f;
         const float NetPushDuration = 0.25f;
         const float NetPushDistance = 0.06f;
@@ -51,6 +51,7 @@ namespace TennisPhone
         float sparkAge = float.MaxValue;
         float recoilAge = float.MaxValue;
         float recoilPower;
+        int recoilTeam;
         Renderer blinkLine;
         Material blinkOriginal;
         float blinkAge;
@@ -58,8 +59,16 @@ namespace TennisPhone
         float netPushAge;
         float netPushSign;
 
-        /// <summary>Décalage à ajouter à la position de la caméra (recul à l'impact).</summary>
-        public Vector3 CameraOffset { get; private set; }
+        /// <summary>Recul à appliquer à la caméra du camp qui vient de frapper, en mètres.</summary>
+        public float RecoilOf(int team)
+        {
+            if (team != recoilTeam || recoilAge >= RecoilDuration)
+            {
+                return 0f;
+            }
+
+            return RecoilDistance * recoilPower * (1f - Mathf.Clamp01(recoilAge / RecoilDuration));
+        }
 
         public HitEffects(Camera view, CourtVisual court)
         {
@@ -126,10 +135,11 @@ namespace TennisPhone
             UpdateSparks();
         }
 
-        /// <summary>La caméra recule de 4 cm × puissance, puis revient.</summary>
-        public void Recoil(float power)
+        /// <summary>La caméra de ce camp recule de 4 cm × puissance, puis revient.</summary>
+        public void Recoil(float power, int team)
         {
             recoilPower = Mathf.Clamp01(power);
+            recoilTeam = team;
             recoilAge = 0f;
         }
 
@@ -190,12 +200,9 @@ namespace TennisPhone
                 UpdateSparks();
             }
 
-            CameraOffset = Vector3.zero;
-            if (recoilAge < RecoilDuration && view != null)
+            if (recoilAge < RecoilDuration)
             {
                 recoilAge += deltaTime;
-                float remaining = 1f - Mathf.Clamp01(recoilAge / RecoilDuration);
-                CameraOffset = -view.transform.forward * (RecoilDistance * recoilPower * remaining);
             }
 
             if (blinkLine != null)

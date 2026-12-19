@@ -71,6 +71,21 @@ namespace TennisPhone
             }
         }
 
+        /// <summary>Vrai si ce camp gagne le jeu en marquant le prochain point.</summary>
+        public bool IsGamePoint(int side)
+        {
+            int other = 1 - side;
+            return !IsOver && points[side] >= 3 && points[side] > points[other];
+        }
+
+        /// <summary>Vrai si ce camp gagne le set en marquant le prochain point.</summary>
+        public bool IsSetPoint(int side)
+        {
+            int other = 1 - side;
+            return IsGamePoint(side) && games[side] + 1 >= gamesToWin
+                && (!twoGameLead || games[side] + 1 - games[other] >= 2);
+        }
+
         /// <summary>
         /// Côté d'où part le service : 0 pour la droite du serveur (total de points pair),
         /// 1 pour sa gauche.

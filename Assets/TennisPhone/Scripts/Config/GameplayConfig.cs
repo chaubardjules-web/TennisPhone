@@ -101,6 +101,19 @@ namespace TennisPhone
         [Tooltip("Largeur du court en simple.")]
         [Min(1f)] public float courtWidth = 8.23f;
 
+        [Tooltip("Largeur du court en double (couloirs compris).")]
+        [Min(1f)] public float doublesCourtWidth = 10.97f;
+
+        [Header("Sensation de frappe")]
+        [Tooltip("Arrêt sur image à l'impact d'une frappe très forte d'un joueur, en secondes. 0 : aucun.")]
+        [Range(0f, 0.15f)] public float hitStopSeconds = 0.055f;
+
+        [Tooltip("Puissance du swing (0 à 1) à partir de laquelle l'arrêt sur image commence.")]
+        [Range(0f, 1f)] public float hitStopMinPower = 0.55f;
+
+        [Tooltip("Affiche un instant la vitesse de la frappe, en bas de la vue du joueur.")]
+        public bool hudShowSpeed = true;
+
         [Tooltip("Distance entre le filet et la ligne de service.")]
         [Min(0.5f)] public float serviceLineDistance = 6.4f;
 
@@ -211,7 +224,7 @@ namespace TennisPhone
         [Header("Joueur : déplacement par webcam")]
         [Tooltip("Si coché, les pas de côté du joueur devant la webcam du PC déplacent son personnage pendant l'échange. "
             + "La touche C et le bouton « Caméra » du téléphone le changent en jeu.")]
-        public bool webcamMovement = true;
+        public bool webcamMovement;
 
         [Tooltip("Largeur de court (m) parcourue quand le joueur traverse toute l'image de la webcam. "
             + "Plus elle est grande, moins il faut bouger.")]
@@ -379,14 +392,22 @@ namespace TennisPhone
 
         public CourtDimensions ToCourt()
         {
+            return ToCourt(false);
+        }
+
+        /// <summary>Dimensions du court : en double, il s'élargit des deux couloirs.</summary>
+        public CourtDimensions ToCourt(bool doubles)
+        {
+            float halfWidth = (doubles ? doublesCourtWidth : courtWidth) * 0.5f;
             return new CourtDimensions
             {
                 HalfLength = courtLength * 0.5f,
-                HalfWidth = courtWidth * 0.5f,
+                HalfWidth = halfWidth,
+                ServiceHalfWidth = courtWidth * 0.5f,
                 ServiceLine = serviceLineDistance,
                 NetHeightCenter = netHeightCenter,
                 NetHeightPosts = netHeightPosts,
-                NetHalfWidth = courtWidth * 0.5f + netPostOffset,
+                NetHalfWidth = halfWidth + netPostOffset,
             };
         }
 

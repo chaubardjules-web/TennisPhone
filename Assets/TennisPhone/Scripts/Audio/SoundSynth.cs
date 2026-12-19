@@ -253,6 +253,52 @@ namespace TennisPhone
 
         // ---------------------------------------------------------------- Briques
 
+        /// <summary>
+        /// Clameur du public : un souffle de voix qui monte et retombe, avec des applaudissements.
+        /// Du bruit filtré seulement : aucune voix enregistrée.
+        /// </summary>
+        /// <param name="seconds">Durée de la clameur.</param>
+        /// <param name="claps">Part des applaudissements, de 0 à 1.</param>
+        public static AudioClip Crowd(float seconds, float claps)
+        {
+            float[] samples = Buffer(seconds);
+            float low = 0f;
+            float high = 0f;
+            float body = 0f;
+            float clap = 0f;
+            float clapTone = 0f;
+            float clapLevel = 0f;
+            int nextClap = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = Time(i);
+                float u = t / seconds;
+
+                // Montée rapide, tenue, longue retombée.
+                float envelope = Mathf.Clamp01(t / 0.18f) * Mathf.Pow(1f - u, 1.6f);
+
+                // Voix : bruit entre 350 Hz et 2,2 kHz, qui ondule comme une foule.
+                float noise = Noise();
+                float voice = HighPass(LowPass(noise, 2200f, ref low), 350f, ref high);
+                float swell = 0.75f + 0.25f * Mathf.Sin(Tau * 1.7f * t) * Mathf.Sin(Tau * 0.6f * t + 1f);
+                float rumble = LowPass(noise, 420f, ref body) * 0.5f;
+
+                // Applaudissements : de brefs claquements serrés, à intervalles irréguliers.
+                if (i >= nextClap)
+                {
+                    clapLevel = 0.5f + 0.5f * (float)random.NextDouble();
+                    nextClap = i + (int)(SampleRate * (0.004f + 0.02f * (float)random.NextDouble()));
+                }
+
+                clapLevel *= 0.994f;
+                float crack = HighPass(LowPass(Noise(), 5200f, ref clap), 1100f, ref clapTone) * clapLevel;
+
+                samples[i] = envelope * ((voice * swell + rumble) * 0.9f + crack * claps * 1.4f);
+            }
+
+            return Finish("Public", samples);
+        }
+
         static void AddPointWon(float[] samples)
         {
             AddBar(samples, 0f, G4, 0.16f, 0.5f);
