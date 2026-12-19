@@ -17,7 +17,7 @@ namespace TennisPhone
             {
                 // Le cadrage ne change pas : seuls le fond et la profondeur de vue sont réglés.
                 view.clearFlags = CameraClearFlags.SolidColor;
-                view.backgroundColor = day ? Palette.CielJourHorizon : Palette.CielHorizon;
+                view.backgroundColor = day ? Palette.CielJourHorizon : Palette.CrepusculeHorizon;
                 view.farClipPlane = 180f;
             }
 
@@ -26,11 +26,12 @@ namespace TennisPhone
                 // Le soleil vient du côté, en travers du court : les deux camps, qui se font face,
                 // sont éclairés de la même façon, chacun dans sa vue.
                 sun.type = LightType.Directional;
-                sun.transform.rotation = Quaternion.Euler(day ? 52f : 40f, 82f, 0f);
-                sun.color = day ? Palette.SoleilJour : Palette.Soleil;
+                // Le soir, la lumière vient des projecteurs : plus haute, blanche et froide.
+                sun.transform.rotation = Quaternion.Euler(day ? 52f : 57f, 82f, 0f);
+                sun.color = day ? Palette.SoleilJour : Palette.Projecteur;
                 // Soleil et lumière d'ambiance s'additionnent : leur somme sur le sol reste proche
                 // de 1, pour que les couleurs de la palette arrivent telles quelles à l'écran.
-                sun.intensity = day ? 0.9f : 0.85f;
+                sun.intensity = day ? 0.9f : 1.02f;
                 sun.shadows = LightShadows.Soft;
                 sun.shadowStrength = 0.6f;
                 sun.shadowBias = 0.05f;
@@ -38,17 +39,17 @@ namespace TennisPhone
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = day ? Palette.AmbianceJourCiel : Palette.AmbianceCiel;
-            RenderSettings.ambientEquatorColor = day ? Palette.AmbianceJourHorizon : Palette.AmbianceHorizon;
-            RenderSettings.ambientGroundColor = day ? Palette.AmbianceJourSol : Palette.AmbianceSol;
+            RenderSettings.ambientSkyColor = day ? Palette.AmbianceJourCiel : Palette.CrepusculeAmbianceCiel;
+            RenderSettings.ambientEquatorColor = day ? Palette.AmbianceJourHorizon : Palette.CrepusculeAmbianceHorizon;
+            RenderSettings.ambientGroundColor = day ? Palette.AmbianceJourSol : Palette.CrepusculeAmbianceSol;
             RenderSettings.reflectionIntensity = 0f;
 
             // La brume commence derrière le fond du court : elle ne touche ni le court ni les joueurs.
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = day ? Palette.BrumeJour : Palette.Brume;
-            RenderSettings.fogStartDistance = 45f;
-            RenderSettings.fogEndDistance = 160f;
+            RenderSettings.fogColor = day ? Palette.BrumeJour : Palette.CrepusculeBrume;
+            RenderSettings.fogStartDistance = day ? 45f : 34f;
+            RenderSettings.fogEndDistance = day ? 160f : 120f;
         }
 
         /// <summary>Portée des ombres, réglée au lancement pour tous les niveaux de qualité.</summary>

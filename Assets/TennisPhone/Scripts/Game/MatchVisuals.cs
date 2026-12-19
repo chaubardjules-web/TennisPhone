@@ -30,6 +30,25 @@ namespace TennisPhone
         const float WhiffTrailDuration = 0.3f;
 
         const float SwingDuration = 0.42f;
+
+        /// <summary>Durée pendant laquelle la raquette reste sur la balle au début d'une frappe réussie.</summary>
+        const float ContactHold = 0.05f;
+
+        /// <summary>Distance de l'épaule à la balle que le bras et la raquette couvrent sans effort.</summary>
+        const float ComfortReach = 0.98f;
+
+        /// <summary>Fente la plus longue vers une balle hors de portée, en mètres.</summary>
+        const float MaxLunge = 1.1f;
+
+        /// <summary>Hauteur que le tamis atteint bras tendu, pieds au sol, et saut le plus haut pour aller au-delà.</summary>
+        const float StandingReach = 2.4f;
+        const float MaxJump = 1.0f;
+
+        /// <summary>Pour les essais : écart entre le centre du tamis et la balle à la dernière frappe, en mètres.</summary>
+        public static float LastContactGap;
+        public static float ContactGapSum;
+        public static float ContactGapMax;
+        public static int ContactSamples;
         const float ServeDuration = 0.55f;
         const float TossPoseDuration = 2.2f;
         const float CelebrationDuration = 1.7f;
@@ -55,7 +74,7 @@ namespace TennisPhone
         static readonly Vector3 DuelCameraTarget = new Vector3(0f, 0.3f, -1f);
 
         [Tooltip("Décor et lumière : stade de jour, ou soir des lampions.")]
-        [SerializeField] Ambiance ambiance = Ambiance.Jour;
+        [SerializeField] Ambiance ambiance = Ambiance.Soir;
 
         [Tooltip("Teinte de la surface de jeu. Le rebond ne change pas : il est réglé dans GameplayConfig.")]
         [SerializeField] Surface surface = Surface.Gazon;
@@ -77,6 +96,12 @@ namespace TennisPhone
             public bool HasLastPosition;
             public float WhiffAge = float.MaxValue;
             public float Sadness;
+
+            /// <summary>Dernier geste vu, et où était la balle quand il l'a frappée.</summary>
+            public double SeenSwing = -100.0;
+            public bool HasContact;
+            public Vector3 Contact;
+            public Vector3 Lunge;
         }
 
         /// <summary>Pour les essais : force le gros plan sur ce personnage (-1 : aucun).</summary>
@@ -174,6 +199,7 @@ namespace TennisPhone
             homeFieldOfView = main.fieldOfView;
 
             Palette.Surface = surface;
+            Palette.Evening = ambiance == Ambiance.Soir;
             Atmosphere.Apply(ambiance, main, sun);
             Atmosphere.ApplyShadowQuality();
             main.farClipPlane = DecorBuilder.SkyDistance + 60f;
@@ -186,7 +212,8 @@ namespace TennisPhone
                 var fill = new GameObject("Lumière d'appoint").AddComponent<Light>();
                 fill.type = LightType.Directional;
                 fill.shadows = LightShadows.None;
-                fill.color = ambiance == Ambiance.Jour ? Palette.Hex(0xCFE2FF) : Palette.Hex(0xFFD9B0);
+                fill.renderMode = LightRenderMode.ForceVertex;
+                fill.color = ambiance == Ambiance.Jour ? Palette.Hex(0xCFE2FF) : Palette.Hex(0xFFC890);
                 fill.intensity = 0.2f;
                 Vector3 toward = sun.transform.forward;
                 fill.transform.rotation = Quaternion.LookRotation(new Vector3(-toward.x, -0.55f, -toward.z * 0.5f + 0.25f));
@@ -966,15 +993,62 @@ namespace TennisPhone
 
                 model.LookWeight = Mathf.MoveTowards(model.LookWeight, watching ? 1f : 0f, deltaTime * 4f);
 
-                model.Move(position, (position - view.LastPosition) / deltaTime, deltaTime, hop);
-                view.LastPosition = position;
+                // Frappe réussie : la balle était là au moment du geste, la raquette doit y être aussi.
+                // Si elle est hors de portée du bras, le joueur fait une fente vers elle, puis revient.
+                if (athlete.SwingTime != view.SeenSwing)
+                {
+                    view.SeenSwing = athlete.SwingTime;
+                    view.HasContact = athlete.SwingHit && engine.BallActive;
+                    view.Lunge = Vector3.zero;
+                    if (view.HasContact)
+                    {
+                        view.Contact = engine.Ball.Position - engine.Ball.Velocity * (float)(engine.SimTime - athlete.SwingTime);
+                        float swingSide = athlete.SwingWasServe ? athlete.HittingSide : athlete.SwingSide;
+                        Vector3 toBall = view.Contact - (position + new Vector3(swingSide * 0.18f, 1.42f, 0f));
+                        float excess = toBall.magnitude - ComfortReach;
+                        toBall.y = 0f;
+                        if (excess > 0f && toBall.sqrMagnitude > 1e-4f && !athlete.SwingWasServe)
+                        {
+                            view.Lunge = toBall.normalized * Mathf.Min(excess, MaxLunge);
+                        }
 
-                PoseRacket(engine, athlete, position + Vector3.up * hop, fade, view.Sadness, out Vector3 hand,
-                    out Quaternion rotation, out float freeLift, out float support);
+                        // Balle trop haute (service, smash) : il saute pour aller la chercher.
+                        view.Lunge.y = Mathf.Clamp(view.Contact.y - position.y - StandingReach, 0f, MaxJump);
+                    }
+                }
+
+                Vector3 velocity = (position - view.LastPosition) / deltaTime;
+                view.LastPosition = position;
+                float lunge = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.45f, sinceSwing));
+                if (sinceSwing >= 0f && lunge > 0f)
+                {
+                    position += new Vector3(view.Lunge.x, 0f, view.Lunge.z) * lunge;
+                    hop += view.Lunge.y * lunge;
+                }
+
+                model.Move(position, velocity, deltaTime, hop);
+
+                PoseRacket(engine, athlete, position + Vector3.up * hop, fade, view.Sadness, view.HasContact, view.Contact,
+                    out Vector3 hand, out Quaternion rotation, out float freeLift, out float support);
 
                 // La main libre tient le cœur de la raquette en attente ; la raquette reste dans
                 // la main, même quand le geste demandé dépasse la longueur du bras.
                 model.Pose(hand, freeLift, hand + rotation * new Vector3(0f, 0.012f, 0.2f), support);
+                // À l'impact, le tamis vise la balle depuis la main, là où le bras l'a vraiment menée.
+                if (view.HasContact && sinceSwing >= 0f && sinceSwing < ContactHold)
+                {
+                    Vector3 toBall = view.Contact - model.Grip;
+                    if (toBall.sqrMagnitude > 0.01f)
+                    {
+                        rotation = Quaternion.LookRotation(toBall.normalized, rotation * Vector3.up);
+                    }
+
+                    LastContactGap = Mathf.Abs(toBall.magnitude - RacketModel.HeadDistance);
+                    ContactGapSum += LastContactGap;
+                    ContactGapMax = Mathf.Max(ContactGapMax, LastContactGap);
+                    ContactSamples++;
+                }
+
                 view.Racket.SetPositionAndRotation(model.Grip, rotation);
 
                 view.WhiffAge += deltaTime;
@@ -986,8 +1060,8 @@ namespace TennisPhone
         /// Position de la main et orientation de la raquette d'un personnage : attente, lancer du
         /// service, service, coup droit ou revers, joie. Tout est calculé d'après l'heure du match.
         /// </summary>
-        static void PoseRacket(MatchEngine engine, Athlete athlete, Vector3 feet, float joy, float sad, out Vector3 hand,
-            out Quaternion rotation, out float freeLift, out float support)
+        static void PoseRacket(MatchEngine engine, Athlete athlete, Vector3 feet, float joy, float sad, bool hasContact,
+            Vector3 contact, out Vector3 hand, out Quaternion rotation, out float freeLift, out float support)
         {
             // Sens dans lequel il regarde, le long du court.
             float facing = -athlete.Sign;
@@ -1005,6 +1079,38 @@ namespace TennisPhone
             float sinceSwing = (float)(now - athlete.SwingTime);
             float sinceToss = (float)(now - athlete.TossTime);
             float duration = athlete.SwingWasServe ? ServeDuration : SwingDuration;
+
+            if (sinceSwing >= 0f && sinceSwing < duration && hasContact)
+            {
+                // Frappe réussie. Le geste est reconnu à l'instant où la balle est frappée : la
+                // raquette est donc sur la balle dès le début, puis accompagne et revient.
+                float t = sinceSwing / duration;
+                float swingSide = athlete.SwingWasServe ? side : athlete.SwingSide;
+                Vector3 shoulder = feet + new Vector3(swingSide * 0.18f, 1.42f, 0f);
+                Vector3 toBall = contact - shoulder;
+                float reach = Mathf.Max(0.05f, toBall.magnitude);
+                Vector3 contactHand = shoulder + toBall / reach * Mathf.Clamp(reach - RacketModel.HeadDistance, 0.12f, 0.63f);
+                Quaternion contactRotation = Quaternion.LookRotation((contact - contactHand).normalized,
+                    new Vector3(0f, athlete.SwingWasServe ? -0.6f : 0.25f, facing));
+
+                Vector3 finishOffset = athlete.SwingWasServe
+                    ? new Vector3(side * 0.02f, 1.0f, facing * 0.5f)
+                    : new Vector3(swingSide * 0.04f, 1.45f, facing * 0.5f);
+                Quaternion finishRotation = athlete.SwingWasServe
+                    ? Quaternion.Euler(0f, YawFor(facing, 0f), 0f) * Quaternion.Euler(40f, 0f, 0f)
+                    : Quaternion.Euler(0f, YawFor(facing, swingSide * -80f), 0f) * Quaternion.Euler(-72f, 0f, 0f);
+
+                float hold = ContactHold / duration;
+                float follow = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(hold, 0.6f, t));
+                float back = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.72f, 1f, t));
+                Vector3 swingHand = Vector3.Lerp(contactHand, feet + finishOffset, follow);
+                Quaternion swingRotation = Quaternion.Slerp(contactRotation, finishRotation, follow);
+                Quaternion waiting = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(pitch, 0f, 0f);
+                hand = Vector3.Lerp(swingHand, feet + offset, back);
+                rotation = Quaternion.Slerp(swingRotation, waiting, back);
+                support = back;
+                return;
+            }
 
             if (sinceSwing >= 0f && sinceSwing < duration)
             {
@@ -1054,6 +1160,14 @@ namespace TennisPhone
                 freeLift = arm;
                 support = 1f - arm;
             }
+            else if (Incoming(engine, athlete, out float prepare) && joy <= 0f && sad <= 0f)
+            {
+                // La balle arrive : la raquette part en arrière du côté de la frappe, prête à traverser.
+                offset = Vector3.Lerp(offset, new Vector3(side * 0.56f, 0.95f, -0.2f * facing), prepare);
+                yaw = Mathf.LerpAngle(yaw, YawFor(facing, side * 112f), prepare);
+                pitch = Mathf.Lerp(pitch, -14f, prepare);
+                support = 1f - prepare;
+            }
             else if (joy > 0f)
             {
                 // Joie : raquette et bras libre levés.
@@ -1073,6 +1187,32 @@ namespace TennisPhone
 
             hand = feet + offset;
             rotation = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(pitch, 0f, 0f);
+        }
+
+        /// <summary>Vrai quand la balle vient vers ce joueur ; « prepare » monte de 0 à 1 à mesure qu'elle approche.</summary>
+        static bool Incoming(MatchEngine engine, Athlete athlete, out float prepare)
+        {
+            prepare = 0f;
+            if (!engine.BallActive || engine.BallDead || engine.CurrentPhase != MatchEngine.Phase.Rally)
+            {
+                return false;
+            }
+
+            BallState ball = engine.Ball;
+            float speed = ball.Velocity.z * athlete.Sign;
+            if (speed < 1f || Mathf.Abs(ball.Position.x - athlete.Position.x) > 3.5f)
+            {
+                return false;
+            }
+
+            float arrival = (athlete.Position.z - ball.Position.z) * athlete.Sign / speed;
+            if (arrival < -0.05f)
+            {
+                return false;
+            }
+
+            prepare = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.8f, arrival));
+            return prepare > 0f;
         }
 
         /// <summary>Angle autour de la verticale d'une raquette, donné pour un joueur qui regarde vers +z.</summary>

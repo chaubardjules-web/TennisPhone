@@ -14,16 +14,16 @@ namespace TennisPhone
     /// </summary>
     public sealed class CharacterModel
     {
-        const float HipHeight = 0.93f;
-        const float HipHalf = 0.095f;
-        const float Thigh = 0.43f;
-        const float Shin = 0.42f;
-        const float Ankle = 0.085f;
-        const float WaistUp = 0.13f;
-        const float ShoulderUp = 0.375f;
-        const float UpperArm = 0.285f;
-        const float Forearm = 0.275f;
-        const float NeckUp = 0.442f;
+        float HipHeight = 0.93f;
+        float HipHalf = 0.095f;
+        float Thigh = 0.43f;
+        float Shin = 0.42f;
+        float Ankle = 0.085f;
+        float WaistUp = 0.13f;
+        float ShoulderUp = 0.375f;
+        float UpperArm = 0.285f;
+        float Forearm = 0.275f;
+        float NeckUp = 0.442f;
         const float HeadScale = 0.98f;
 
         const float RunLeanDegrees = 7f;
@@ -41,25 +41,31 @@ namespace TennisPhone
         };
 
 
+        // Proportions : celles du personnage en formes simples, remplacées par celles du modèle s'il y en a un.
+        float ShoulderBack;
+        Vector3 faceCenter = new Vector3(0f, 0.17f, 0.06f);
+        bool modelled;
+        Mood mood;
+
         readonly Transform root;
-        readonly Transform body;
-        readonly Transform pelvis;
-        readonly Transform upper;
-        readonly Transform headPivot;
-        readonly FaceModel face;
+        Transform body;
+        Transform pelvis;
+        Transform upper;
+        Transform headPivot;
+        FaceModel face;
         readonly Transform[] thighs = new Transform[2];
         readonly Transform[] shins = new Transform[2];
         readonly Transform[] feet = new Transform[2];
-        readonly Transform racketUpperArm;
-        readonly Transform racketForearm;
-        readonly Transform racketHand;
-        readonly Transform freeUpperArm;
-        readonly Transform freeForearm;
-        readonly Transform freeHand;
+        Transform racketUpperArm;
+        Transform racketForearm;
+        Transform racketHand;
+        Transform freeUpperArm;
+        Transform freeForearm;
+        Transform freeHand;
 
         /// <summary>+1 si la raquette est tenue de la main droite, -1 de la gauche.</summary>
         readonly float dominant;
-        readonly float shoulderHalf;
+        float shoulderHalf;
 
         Vector3 run;
         float running;
@@ -86,15 +92,22 @@ namespace TennisPhone
 
         public Mood Mood
         {
-            get => face.Mood;
-            set => face.Mood = value;
+            get => mood;
+            set
+            {
+                mood = value;
+                if (face != null)
+                {
+                    face.Mood = value;
+                }
+            }
         }
 
         /// <summary>Où se trouve la main qui tient la raquette, dans le monde, après la dernière pose.</summary>
         public Vector3 Grip => racketHand.position;
 
         /// <summary>Centre du visage, dans le monde.</summary>
-        public Vector3 FacePosition => headPivot.TransformPoint(new Vector3(0f, 0.17f, 0.06f));
+        public Vector3 FacePosition => headPivot.TransformPoint(faceCenter);
 
         /// <summary>Direction vers laquelle le visage est tourné, dans le monde.</summary>
         public Vector3 FaceForward => headPivot.forward;
@@ -120,6 +133,16 @@ namespace TennisPhone
             }
 
             root.localScale = Vector3.one * (skin.Height > 0f ? skin.Height : 1f);
+            CharacterMesh model = CharacterMesh.Load(skin.Model);
+            if (model != null)
+            {
+                BuildFromModel(model, teamColor);
+                LookTarget = root.position + root.forward * 10f;
+                Move(Vector3.zero, Vector3.zero, 0.016f);
+                Pose(root.TransformPoint(new Vector3(dominant * 0.33f, 1.05f, 0.25f)), 0f);
+                return;
+            }
+
             body = Group(root, "Corps", Vector3.zero);
             pelvis = Group(body, "Bassin", new Vector3(0f, HipHeight, 0f));
             upper = Group(pelvis, "Buste", new Vector3(0f, WaistUp, 0f));
@@ -266,6 +289,139 @@ namespace TennisPhone
             {
                 Object.Destroy(root.gameObject);
             }
+        }
+
+        // ---------------------------------------------------------------- Personnage modelé
+
+        /// <summary>
+        /// Corps fait d'un seul maillage peint, plié par treize os. Les os sont les mêmes repères
+        /// que ceux du personnage en formes simples : toute l'animation est commune.
+        /// </summary>
+        void BuildFromModel(CharacterMesh model, Color teamColor)
+        {
+            modelled = true;
+            Vector3 hips = model.Joint("pelvis");
+            Vector3 waist = model.Joint("waist");
+            Vector3 neck = model.Joint("neck");
+            HipHeight = hips.y;
+            WaistUp = waist.y - hips.y;
+            NeckUp = neck.y - waist.y;
+            HipHalf = Average(model, "hip", p => Mathf.Abs(p.x));
+            Ankle = Average(model, "ankle", p => p.y);
+            ShoulderUp = Average(model, "shoulder", p => p.y) - waist.y;
+            ShoulderBack = Average(model, "shoulder", p => p.z);
+            shoulderHalf = Average(model, "shoulder", p => Mathf.Abs(p.x));
+            Thigh = (Length(model, "hip", "knee", -1) + Length(model, "hip", "knee", 1)) / 2f;
+            Shin = (Length(model, "knee", "ankle", -1) + Length(model, "knee", "ankle", 1)) / 2f;
+            UpperArm = (Length(model, "shoulder", "elbow", -1) + Length(model, "shoulder", "elbow", 1)) / 2f;
+            Forearm = (Length(model, "elbow", "palm", -1) + Length(model, "elbow", "palm", 1)) / 2f;
+            faceCenter = new Vector3(0f, (model.Joint("headTop").y - neck.y) * 0.46f, 0.085f);
+
+            body = Group(root, "Corps", Vector3.zero);
+            pelvis = Group(body, "Bassin", new Vector3(0f, HipHeight, 0f));
+            upper = Group(pelvis, "Buste", new Vector3(0f, WaistUp, 0f));
+            headPivot = Group(upper, "Cou et tête", new Vector3(0f, NeckUp, -0.004f));
+            var bones = new Transform[CharacterMesh.BoneCount];
+            var rest = new Matrix4x4[CharacterMesh.BoneCount];
+            bones[CharacterMesh.Pelvis] = pelvis;
+            bones[CharacterMesh.Chest] = upper;
+            bones[CharacterMesh.Head] = headPivot;
+            rest[CharacterMesh.Pelvis] = Matrix4x4.Translate(new Vector3(0f, hips.y, 0f));
+            rest[CharacterMesh.Chest] = Matrix4x4.Translate(new Vector3(0f, waist.y, 0f));
+            rest[CharacterMesh.Head] = Matrix4x4.Translate(new Vector3(0f, neck.y, -0.004f));
+
+            for (int i = 0; i < 2; i++)
+            {
+                int side = i == 0 ? -1 : 1;
+                thighs[i] = Group(body, "Cuisse", Vector3.zero);
+                shins[i] = Group(body, "Tibia", Vector3.zero);
+                feet[i] = Group(body, "Pied", Vector3.zero);
+                bones[CharacterMesh.ThighLeft + i] = thighs[i];
+                bones[CharacterMesh.ShinLeft + i] = shins[i];
+                bones[CharacterMesh.FootLeft + i] = feet[i];
+                Vector3 hip = model.Side("hip", side), knee = model.Side("knee", side), ankle = model.Side("ankle", side);
+                rest[CharacterMesh.ThighLeft + i] = Matrix4x4.TRS(hip, AimRotation(hip, knee, Vector3.forward), Vector3.one);
+                rest[CharacterMesh.ShinLeft + i] = Matrix4x4.TRS(knee, AimRotation(knee, ankle, Vector3.forward), Vector3.one);
+                rest[CharacterMesh.FootLeft + i] = Matrix4x4.TRS(new Vector3(ankle.x, 0f, ankle.z), Quaternion.Euler(0f, side * 9f, 0f), Vector3.one);
+
+                // Bras : celui qui tient la raquette est du côté de la main dominante.
+                bool racket = side == (dominant > 0f ? 1 : -1);
+                Transform arm = Group(upper, "Bras", Vector3.zero);
+                Transform forearm = Group(upper, "Avant-bras", Vector3.zero);
+                Transform hand = Group(upper, racket ? "Main de la raquette" : "Main libre", Vector3.zero);
+                if (racket)
+                {
+                    racketUpperArm = arm;
+                    racketForearm = forearm;
+                    racketHand = hand;
+                }
+                else
+                {
+                    freeUpperArm = arm;
+                    freeForearm = forearm;
+                    freeHand = hand;
+                }
+
+                bones[CharacterMesh.ArmLeft + i] = arm;
+                bones[CharacterMesh.ForearmLeft + i] = forearm;
+                Vector3 shoulder = model.Side("shoulder", side), elbow = model.Side("elbow", side), palm = model.Side("palm", side);
+                Vector3 hint = -RestPole(side);
+                rest[CharacterMesh.ArmLeft + i] = Matrix4x4.TRS(shoulder, AimRotation(shoulder, elbow, hint), Vector3.one);
+                rest[CharacterMesh.ForearmLeft + i] = Matrix4x4.TRS(elbow, AimRotation(elbow, palm, hint), Vector3.one);
+            }
+
+            if (!model.Bound)
+            {
+                var bind = new Matrix4x4[rest.Length];
+                for (int i = 0; i < rest.Length; i++)
+                {
+                    bind[i] = rest[i].inverse;
+                }
+
+                model.Mesh.bindposes = bind;
+                model.Bound = true;
+            }
+
+            var skinObject = new GameObject("Modèle");
+            skinObject.transform.SetParent(body, false);
+            var renderer = skinObject.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = model.Mesh;
+            // Une matière par joueur : le polo prend la couleur de son équipe.
+            var material = new Material(model.Material);
+            material.SetColor("_Team", Color.Lerp(Color.white, teamColor, 0.8f));
+            renderer.sharedMaterial = material;
+            renderer.bones = bones;
+            renderer.rootBone = pelvis;
+            renderer.quality = SkinQuality.Bone4;
+            renderer.updateWhenOffscreen = true;
+        }
+
+        /// <summary>Côté vers lequel pointe le coude d'un bras au repos : dehors, en bas, en arrière.</summary>
+        static Vector3 RestPole(int side)
+        {
+            return new Vector3(side * 0.65f, -0.65f, -0.45f);
+        }
+
+        static float Average(CharacterMesh model, string joint, System.Func<Vector3, float> value)
+        {
+            return (value(model.Side(joint, -1)) + value(model.Side(joint, 1))) / 2f;
+        }
+
+        static float Length(CharacterMesh model, string from, string to, int side)
+        {
+            return Vector3.Distance(model.Side(from, side), model.Side(to, side));
+        }
+
+        static Quaternion AimRotation(Vector3 from, Vector3 to, Vector3 hint)
+        {
+            Vector3 direction = (to - from).normalized;
+            Vector3 forward = hint - direction * Vector3.Dot(hint, direction);
+            if (forward.sqrMagnitude < 1e-6f)
+            {
+                forward = Vector3.Cross(direction, Vector3.right);
+            }
+
+            return Quaternion.LookRotation(forward.normalized, direction);
         }
 
         // ---------------------------------------------------------------- Construction
@@ -417,7 +573,7 @@ namespace TennisPhone
             }
 
             // La queue de cheval suit avec un temps de retard.
-            if (face.HairSway != null)
+            if (face != null && face.HairSway != null)
             {
                 Vector3 local = Quaternion.Inverse(root.rotation) * velocity;
                 var wanted = new Vector2(Mathf.Clamp(local.z * 7f + bob * 500f, -40f, 40f), Mathf.Clamp(-local.x * 7f, -35f, 35f));
@@ -458,15 +614,8 @@ namespace TennisPhone
         /// <summary>Pose une pièce à « from », son axe y pointé vers « to », son avant vers « hint ».</summary>
         static void Aim(Transform part, Vector3 from, Vector3 to, Vector3 hint)
         {
-            Vector3 direction = (to - from).normalized;
-            Vector3 forward = hint - direction * Vector3.Dot(hint, direction);
-            if (forward.sqrMagnitude < 1e-6f)
-            {
-                forward = Vector3.Cross(direction, Vector3.right);
-            }
-
             part.localPosition = from;
-            part.localRotation = Quaternion.LookRotation(forward.normalized, direction);
+            part.localRotation = AimRotation(from, to, hint);
         }
 
         /// <summary>Tend le bras de la raquette vers la main ; l'autre bras est au repos ou se lève.</summary>
@@ -496,12 +645,12 @@ namespace TennisPhone
             upper.localRotation = Quaternion.Euler(slump * 9f + running * 4f + alertBlend * 5f, twist, 0f);
 
             Vector3 grip = upper.InverseTransformPoint(racketGrip);
-            var shoulder = new Vector3(dominant * shoulderHalf, ShoulderUp, 0f);
+            var shoulder = new Vector3(dominant * shoulderHalf, ShoulderUp, ShoulderBack);
             float crossing = Mathf.Clamp01((0.05f - grip.x * dominant) / 0.3f);
             SolveArm(racketUpperArm, racketForearm, racketHand, shoulder, grip,
                 new Vector3(dominant * 0.6f * (1f - crossing), -0.7f, -0.5f + 1.3f * crossing));
 
-            var freeShoulder = new Vector3(-dominant * shoulderHalf, ShoulderUp, 0f);
+            var freeShoulder = new Vector3(-dominant * shoulderHalf, ShoulderUp, ShoulderBack);
             // Au repos le bras pend ; en plein échange il s'écarte, pour l'équilibre.
             var hang = new Vector3(-dominant * 0.235f, -0.15f, 0.04f);
             var rest = Vector3.Lerp(hang, new Vector3(-dominant * 0.4f, 0.1f, 0.16f), alertBlend);
@@ -525,14 +674,19 @@ namespace TennisPhone
             headYaw = Mathf.Lerp(headYaw, wantedYaw, blend * 0.7f);
             headPitch = Mathf.Lerp(headPitch, wantedPitch, blend * 0.7f);
             headPivot.localRotation = Quaternion.Euler(-headPitch, headYaw, 0f);
-            face.Update(lastDeltaTime, weight > 0f ? new Vector2(yaw - headYaw, pitch - headPitch) : Vector2.zero);
+            if (face != null)
+            {
+                face.Update(lastDeltaTime, weight > 0f ? new Vector2(yaw - headYaw, pitch - headPitch) : Vector2.zero);
+            }
         }
 
         void SolveArm(Transform upperArm, Transform forearm, Transform hand, Vector3 shoulder, Vector3 target, Vector3 pole)
         {
             Vector3 elbow = Bend(shoulder, ref target, UpperArm, Forearm, pole);
-            Aim(upperArm, shoulder, elbow, Vector3.forward);
-            Aim(forearm, elbow, target, Vector3.forward);
+            // Modèle peint : le bras garde son orientation autour de son axe, réglée sur le coude.
+            Vector3 hint = modelled ? -pole : Vector3.forward;
+            Aim(upperArm, shoulder, elbow, hint);
+            Aim(forearm, elbow, target, hint);
             hand.localPosition = target;
             hand.localRotation = forearm.localRotation;
         }

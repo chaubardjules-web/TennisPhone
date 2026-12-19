@@ -193,7 +193,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c923ff39dfcff6a47a9519356d75c854, type: 3}
   m_Name: 
   m_EditorClassIdentifier: TennisPhone.Runtime::TennisPhone.MatchVisuals
-  ambiance: 0
+  ambiance: 1
   surface: 1
   sun: {fileID: 897991945}
   shaderTemplates:

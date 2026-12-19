@@ -33,6 +33,7 @@ namespace TennisPhone
         readonly List<Scheduled> scheduled = new List<Scheduled>();
 
         AudioClip hitFlat;
+        AudioClip hitFlatAlt;
         AudioClip hitLift;
         AudioClip hitSlice;
         AudioClip bounce;
@@ -82,8 +83,89 @@ namespace TennisPhone
             gameWon = SoundSynth.GameWon();
             gameLost = SoundSynth.GameLost();
             setWon = SoundSynth.Set();
-            crowdSmall = SoundSynth.Crowd(1.5f, 0.6f);
-            crowdBig = SoundSynth.Crowd(3.2f, 1f);
+            crowdSmall = SoundSynth.Crowd(2.4f, 0.45f);
+            crowdBig = SoundSynth.Crowd(4.6f, 1f);
+
+            // Sons enregistrés (Resources/Audio) : ils remplacent les sons fabriqués quand ils sont là.
+            hitFlatAlt = Recorded("frappe_plate_2", hitFlat, true);
+            hitFlat = Recorded("frappe_plate_1", hitFlat, true);
+            hitLift = Recorded("frappe_lift", hitLift, true);
+            hitSlice = Recorded("frappe_slice", hitSlice, true);
+            bounce = Recorded("rebond", bounce, true);
+            net = Recorded("filet", net, true);
+            whiff = Recorded("dans_le_vide", whiff, true);
+            crowdSmall = Recorded("public_petit", crowdSmall, false);
+            crowdBig = Recorded("public_grand", crowdBig, false);
+        }
+
+        /// <summary>Nombre de sons enregistrés trouvés au lancement (contrôle).</summary>
+        public int RecordedCount { get; private set; }
+
+        /// <summary>
+        /// Son enregistré du dossier Resources/Audio, mis au même niveau que les autres. Pour un son
+        /// bref, le silence du début est retiré : il doit partir à l'instant de la frappe.
+        /// </summary>
+        AudioClip Recorded(string name, AudioClip fallback, bool trim)
+        {
+            AudioClip clip = Resources.Load<AudioClip>("Audio/" + name);
+            if (clip == null)
+            {
+                return fallback;
+            }
+
+            RecordedCount++;
+            var data = new float[clip.samples * clip.channels];
+            if (clip.loadState != AudioDataLoadState.Loaded)
+            {
+                clip.LoadAudioData();
+            }
+
+            if (!clip.GetData(data, 0))
+            {
+                return clip;
+            }
+
+            float peak = 0f;
+            foreach (float sample in data)
+            {
+                peak = Mathf.Max(peak, Mathf.Abs(sample));
+            }
+
+            if (peak < 1e-4f)
+            {
+                return fallback;
+            }
+
+            int channels = clip.channels;
+            int first = 0;
+            if (trim)
+            {
+                float threshold = peak * 0.08f;
+                while (first < data.Length && Mathf.Abs(data[first]) < threshold)
+                {
+                    first++;
+                }
+
+                // Deux millisecondes d'élan avant l'attaque, sur une frontière d'échantillon.
+                first = Mathf.Max(0, first / channels - clip.frequency / 500) * channels;
+            }
+
+            int frames = (data.Length - first) / channels;
+            var trimmed = new float[frames * channels];
+            float gain = 0.9f / peak;
+            int fade = Mathf.Min(frames, clip.frequency / 50);
+            for (int frame = 0; frame < frames; frame++)
+            {
+                float envelope = Mathf.Clamp01((frames - 1 - frame) / (float)fade);
+                for (int c = 0; c < channels; c++)
+                {
+                    trimmed[frame * channels + c] = data[first + frame * channels + c] * gain * envelope;
+                }
+            }
+
+            AudioClip result = AudioClip.Create(name, frames, channels, clip.frequency, false);
+            result.SetData(trimmed, 0);
+            return result;
         }
 
         void OnEnable()
@@ -130,7 +212,7 @@ namespace TennisPhone
 
         void OnBallHit(HitInfo hit)
         {
-            AudioClip clip = hit.Spin > 0.25f ? hitLift : (hit.Spin < -0.25f ? hitSlice : hitFlat);
+            AudioClip clip = hit.Spin > 0.25f ? hitLift : (hit.Spin < -0.25f ? hitSlice : (PlayedCount % 2 == 0 ? hitFlat : hitFlatAlt));
 
             // Plus le swing est fort, plus la frappe est sonore et aiguë : la puissance s'entend.
             float power = Mathf.Clamp01(hit.Power);

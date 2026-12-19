@@ -789,3 +789,13 @@ La portée des ombres (70 m, 2 cascades) est réglée au lancement par `Atmosphe
 | 12 | `Assets/TennisPhone/Scripts/UI/HudSkin.cs` (nouveau), puis le HUD de l'étape e (`RallyHud.cs` ou son remplaçant) | `HudSkin` : polices, styles, texture de panneau arrondi, dessin d'une pastille. Puis, zone par zone : ardoise de score, messages, barre de timing, consignes de service, téléphone et aide | 7 |
 | 13 | `Assets/TennisPhone/Resources/controller.html` (facultatif) | Accorder la page manette à la palette : fond `#1F2A30`, texte `#FFF4DC`, bouton « Activer la raquette » moutarde `#FFC53D` à texte ardoise, flash crème | 2.5 |
 | 14 | — | Vérification finale : lancer la scène `Court`, console sans erreur ; captures en 16:9 et en 21:9 ; contrôler les cinq règles de lisibilité de la section 1 ; jouer un jeu complet au clavier puis au téléphone ; commit et push | 1 |
+
+
+## 9 ter. Direction validée le 2026-12-19 (proposition B)
+
+Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` et `B_stylise_stade.png`) : personnage stylisé de film d'animation, stade en bois de nuit sous les projecteurs.
+
+- **Stade** : ambiance `Soir` par défaut. Ciel bleu nuit avec un reste d'orange à l'horizon, lumière chaude des projecteurs, ambiance bleutée dans les ombres, guirlandes d'ampoules blanc chaud, tribunes pleines, gazon vert vif rayé, abords en gazon, filet en maille fine. Couleurs : `Palette.Crepuscule*`, `Palette.Projecteur`.
+- **Personnage** : modèle 3D tiré de la planche (`Design/modele/fabrique.py`), polo à la couleur de l'équipe.
+- **Sons** : enregistrements réalistes (ElevenLabs) pour les frappes, le rebond, le filet et le public ; plus de sons de synthèse pour ces événements.
+- Reste par rapport à l'image validée : rambardes en bois et murs vert sombre au pied des tribunes, arbres plus naturels, ombres portées longues des projecteurs.

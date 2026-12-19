@@ -24,6 +24,7 @@ namespace TennisPhone
 
         /// <summary>Bras levés du public, un objet par groupe : montrés seulement quand il s'exclame fort.</summary>
         public readonly List<GameObject> CrowdArms = new List<GameObject>();
+        public readonly List<GameObject> CrowdRestArms = new List<GameObject>();
 
         /// <summary>Pancartes tenues par le public : elles se lèvent quand il s'exclame.</summary>
         public readonly List<Transform> Signs = new List<Transform>();
@@ -62,29 +63,58 @@ namespace TennisPhone
             CourtBuilder.Box(root, "Pré", new Vector3(0f, -0.11f, 0f), new Vector3(360f, 0.1f, 420f),
                 day ? Palette.PreJour : Palette.Pre);
 
-            BuildHedges(Group(root, "Haies"), !day);
-            if (day)
-            {
-                BuildStadium(decor, Group(root, "Tribunes"));
-                BuildStadiumTrees(Group(root, "Arbres"));
-            }
-            else
-            {
-                BuildPoplars(Group(root, "Peupliers"));
-                BuildLindens(Group(root, "Tilleuls"));
-                BuildBleachers(Group(root, "Gradins"));
-                BuildParasols(Group(root, "Parasols"));
-            }
-
-            BuildBoards(Group(root, "Bandeaux"), day);
+            // Le même stade le jour et le soir : tribunes en bois pleines de monde, arbres ronds.
+            // Le soir, le ciel vire au bleu nuit, les lampions brillent et quatre mâts de
+            // projecteurs éclairent le court.
+            BuildHedges(Group(root, "Haies"), false);
+            BuildStadium(decor, Group(root, "Tribunes"));
+            BuildStadiumTrees(Group(root, "Arbres"));
+            BuildBoards(Group(root, "Bandeaux"), true);
             BuildUmpireChair(Group(root, "Chaise d'arbitre"));
+            decor.LanternGlow = day ? 0.25f : 1f;
+            BuildLanterns(decor, Group(root, "Lampions"), 13.9f);
+            if (!day)
+            {
+                BuildFloodlights(Group(root, "Projecteurs"));
+            }
 
-            // De jour, les lampions sont presque éteints et leurs poteaux passent derrière les tribunes.
-            decor.LanternGlow = day ? 0.25f : 0.9f;
-            BuildLanterns(decor, Group(root, "Lampions"), day ? 13.9f : 11.6f);
             BuildDistance(Group(root, "Lointain"), day);
             BuildSky(Group(root, "Ciel"), day);
             return decor;
+        }
+
+        /// <summary>Quatre mâts aux coins du stade, chacun avec sa rampe de lampes tournée vers le court.</summary>
+        static void BuildFloodlights(Transform parent)
+        {
+            Material lamp = Palette.NewLumineux(Palette.Hex(0xFFF3D0), Palette.Hex(0xFFF3D0) * 1.8f);
+            Material halo = Palette.NewVoile(new Color(1f, 0.93f, 0.75f, 0.16f));
+            foreach (float x in new[] { -1f, 1f })
+            {
+                foreach (float z in new[] { -1f, 1f })
+                {
+                    var foot = new Vector3(x * 27f, 0f, z * 48f);
+                    Transform mast = Group(parent, "Mât");
+                    mast.localPosition = foot;
+                    CourtBuilder.Box(mast, "Fût", new Vector3(0f, 5.2f, 0f), new Vector3(0.4f, 10.4f, 0.4f), Palette.Hex(0x9AA3AD));
+                    Transform head = Group(mast, "Rampe");
+                    head.localPosition = new Vector3(0f, 10.6f, 0f);
+                    head.localRotation = Quaternion.LookRotation(new Vector3(-foot.x, -11f, -foot.z));
+                    CourtBuilder.Box(head, "Cadre", Vector3.zero, new Vector3(4.6f, 2.6f, 0.3f), Palette.Encre);
+                    for (int row = 0; row < 2; row++)
+                    {
+                        for (int column = 0; column < 4; column++)
+                        {
+                            CourtBuilder.Primitive(PrimitiveType.Sphere, head, "Lampe",
+                                new Vector3(-1.65f + column * 1.1f, -0.6f + row * 1.2f, 0.2f), Quaternion.identity,
+                                new Vector3(0.9f, 0.9f, 0.3f), lamp);
+                        }
+                    }
+
+                    Transform glow = CourtBuilder.Primitive(PrimitiveType.Quad, head, "Halo", new Vector3(0f, 0f, 0.4f),
+                        Quaternion.LookRotation(Vector3.back), new Vector3(9f, 6f, 1f), halo);
+                    Palette.AsVeil(glow.GetComponent<Renderer>(), halo);
+                }
+            }
         }
 
         static Transform Group(Transform parent, string name)
@@ -287,7 +317,7 @@ namespace TennisPhone
                     cushion.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
                     // Deux sièges sur trois sont occupés ; le spectateur regarde le court.
-                    if (random.Next(3) != 0)
+                    if (random.Next(Palette.Evening ? 12 : 3) != 0)
                     {
                         Color outfit = clothes[random.Next(clothes.Length)];
                         Color skin = CharacterModel.SkinTones[random.Next(CharacterModel.SkinTones.Length)];
@@ -323,6 +353,7 @@ namespace TennisPhone
                 {
                     decor.Spectators.Add(group);
                     decor.CrowdArms.Add(crowd[i].Arms);
+                    decor.CrowdRestArms.Add(crowd[i].RestArms);
                 }
             }
 
@@ -434,7 +465,11 @@ namespace TennisPhone
         /// </summary>
         static void BuildLanterns(DecorVisual decor, Transform parent, float x)
         {
-            Color[] colors = { Palette.Corail, Palette.CremeChaude, Palette.Turquoise, Palette.Rose };
+            // Le soir, une guirlande d'ampoules blanc chaud ; le jour, des lampions de couleur.
+            Color warm = Palette.Hex(0xFFE2A6);
+            Color[] colors = Palette.Evening
+                ? new[] { warm, Palette.Hex(0xFFD98F), warm, Palette.Hex(0xFFEBC2) }
+                : new[] { Palette.Corail, Palette.CremeChaude, Palette.Turquoise, Palette.Rose };
             decor.LanternColors = colors;
             decor.LanternMaterials = new Material[colors.Length];
             for (int i = 0; i < colors.Length; i++)
@@ -545,9 +580,9 @@ namespace TennisPhone
         /// </summary>
         static void BuildSky(Transform parent, bool day)
         {
-            Color horizon = day ? Palette.CielJourHorizon : Palette.CielHorizon;
-            Color middle = day ? Color.Lerp(Palette.CielJourHorizon, Palette.CielJourHaut, 0.45f) : Palette.CielMilieu;
-            Color top = day ? Palette.CielJourHaut : Palette.CielHaut;
+            Color horizon = day ? Palette.CielJourHorizon : Palette.CrepusculeHorizon;
+            Color middle = day ? Color.Lerp(Palette.CielJourHorizon, Palette.CielJourHaut, 0.45f) : Palette.CrepusculeMilieu;
+            Color top = day ? Palette.CielJourHaut : Palette.CrepusculeHaut;
 
             // Un pixel par mètre de hauteur, de -40 m à 216 m.
             const int height = 256;
@@ -666,6 +701,11 @@ namespace TennisPhone
             foreach (GameObject arms in decor.CrowdArms)
             {
                 arms.SetActive(shown);
+            }
+
+            foreach (GameObject arms in decor.CrowdRestArms)
+            {
+                arms.SetActive(!shown);
             }
         }
 

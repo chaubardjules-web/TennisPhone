@@ -16,6 +16,9 @@ namespace TennisPhone
         public string Name;
         public bool Feminine;
 
+        /// <summary>Personnage modelé (fichiers de Resources/Models) ; vide : personnage en formes simples.</summary>
+        public string Model = "leo";
+
         /// <summary>Taille, 1 = 1,78 m.</summary>
         public float Height = 1f;
 

@@ -58,7 +58,7 @@ namespace TennisPhone.EditorTools
         public const string CourtScenePath = "Assets/TennisPhone/Scenes/Court.unity";
 
         /// <summary>Ambiance et surface de la scène du court ; réglables ensuite sur le composant MatchVisuals.</summary>
-        const Ambiance CourtAmbiance = Ambiance.Jour;
+        const Ambiance CourtAmbiance = Ambiance.Soir;
         const Surface CourtSurface = Surface.Gazon;
 
         /// <summary>

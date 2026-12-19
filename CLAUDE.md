@@ -92,13 +92,22 @@ Les scènes sont construites par le code : menu `TennisPhone` de l'éditeur (`As
 
 La charte est dans `ART_DIRECTION.md` ; sa section 9 bis dit ce qui a été retenu à l'implémentation.
 
-- **Deux ambiances**, champ `Ambiance` du composant `MatchVisuals` (objet `Jeu`) : `Jour` (stade en bois avec public, gazon, ciel bleu ; par défaut) et `Soir` (soir des lampions, court sarcelle). Champ `Surface` : `Gazon` ou `Sarcelle`.
+- **Deux ambiances**, champ `Ambiance` du composant `MatchVisuals` (objet `Jeu`) : `Soir` (par défaut : le même stade en bois plein de monde, de nuit, sous quatre mâts de projecteurs, guirlandes d'ampoules blanc chaud, gazon rayé ; c'est la proposition validée par le joueur, `Design/propositions/B_stylise_stade.png`) et `Jour` (ciel bleu, lampions de couleur). Champ `Surface` : `Gazon` ou `Sarcelle`. `Palette.Evening` dit aux autres scripts quelle ambiance est en cours.
 - Couleurs et matériaux partagés : `Scripts/Art/Palette.cs`. Lumière et brume : `Atmosphere.cs`. Décor : `Court/DecorBuilder.cs`. Panneaux à texte : `Court/SignBuilder.cs`. Personnages : `Player/CharacterModel.cs`. Effets de frappe : `Game/HitEffects.cs`. HUD : `UI/HudSkin.cs` et `DebugUI/RallyHud.cs`.
 - **Public** (`Court/CrowdMesh.cs`) : les spectateurs d'une tribune sont fusionnés en quelques maillages colorés par sommet (shader `Resources/Shaders/VertexColor`). Chaque groupe saute d'un bloc ; un second maillage, montré seulement sur les gros points, porte les bras levés et les bouches ouvertes.
 - **Plan sur le public** : après un jeu gagné, la caméra montre la tribune de droite (celle que le soleil éclaire) pendant le reste de la pause, avec confettis. En écran scindé, chaque moitié regarde son bout du court. Un swing ou le bouton du téléphone le passe.
-- Sons : fabriqués par le code au lancement (`Audio/SoundSynth.cs`), aucun fichier audio.
+- Sons : les frappes (plate ×2, liftée, slicée), le rebond, le filet, le geste dans le vide et les deux applaudissements sont des enregistrements produits avec ElevenLabs (effets sonores), dans `Resources/Audio/*.mp3`. `SoundPlayer.Recorded` les charge, retire le silence du début et les met au même niveau ; si un fichier manque, le son fabriqué par le code (`Audio/SoundSynth.cs`) le remplace. Les jingles (point, jeu, set, lancer, faute) restent fabriqués par le code.
 - Police du HUD : celle d'Unity par défaut. Si des fichiers `Baloo2-Medium`, `Baloo2-SemiBold` et `Baloo2-ExtraBold` sont posés dans `Assets/TennisPhone/Resources/Fonts/`, ils sont utilisés.
 - Aucun personnage, décor, logo ou interface d'un jeu existant : les personnages et le stade sont des dessins originaux. « Deloitte Digital » est écrit en texte, sans logo.
+
+### Personnage modélisé, contact raquette-balle, filet (2026-12-19, soir)
+
+- **Personnage** : la planche validée (`Design/propositions/B_stylise_personnage.png`) a donné une forme 3D par un service d'image vers 3D (démonstration en ligne de Hunyuan3D-2mv, forme seule, sans couleurs). `Design/modele/fabrique.py` fait le reste : nettoyage, allègement (23 000 sommets), alignement des dessins sur la forme, couleurs projetées (face, dos, et une carte de la tête déroulée autour de son axe où face, profil et dos sont fondus, sans couture), squelette de 13 os, poids, export dans `Resources/Models/leo_*`. `Player/CharacterMesh.cs` le charge ; `CharacterModel.BuildFromModel` l'anime avec les mêmes poses que l'ancien personnage en formes simples. Shader `Resources/Shaders/Character` : les tissus blancs (polo, bandeau, chaussettes) prennent la couleur de l'équipe (`_Team`).
+- Limites : pas de visage animé (les émotions passent par le corps), les zones que les dessins ne montrent pas (dessous des bras, mains) sont approximatives, les 12 skins utilisent ce même modèle (`Skin.Model = "leo"`). La licence de Hunyuan3D exclut l'Union européenne : convenable pour une démonstration interne, à refaire avec un outil sous licence claire avant toute diffusion.
+- **Raquette** : quand un geste touche la balle, la raquette est posée sur la balle à l'instant de la frappe (`MatchVisuals.PoseRacket`), puis accompagne. Le joueur prépare son geste quand la balle arrive, fait une fente si elle est hors de portée du bras (`MaxLunge`) et saute pour une balle haute (`MaxJump`). Écart mesuré entre le tamis et la balle à l'impact : 1 cm en moyenne (`MatchVisuals.ContactGapSum / ContactSamples`).
+- **Filet** : maille fine (dessin de 4,5 cm répété), bande blanche, poteaux sombres (`CourtBuilder.NetMesh`).
+- **Public** : silhouettes aux proportions humaines, bras au repos remplacés par les bras levés sur les gros points ; le soir, onze places sur douze sont occupées.
+- **Fluidité** : la lumière d'appoint est calculée par sommet (`LightRenderMode.ForceVertex`) ; sinon toute la scène est redessinée une fois de plus par vue. Essai automatique de l'exécutable : 60, 60 et 59 images par seconde (simple, duel, double) en 1080p.
 
 ### Touches
 
@@ -146,5 +155,6 @@ La charte est dans `ART_DIRECTION.md` ; sa section 9 bis dit ce qui a été rete
 
 - Jouer avec de vrais joueurs et ajuster la difficulté (`GameplayConfig` : niveaux de l'ordinateur, `timingWindow`, `fastBallWindowFactor`).
 - Vérifier les revers liftés et slicés : aucune mesure réelle, le réglage est le miroir du coup droit.
-- Écouter les sons en jeu et régler leurs volumes (`SoundPlayer`) : ils ont été vérifiés par le code, pas à l'oreille.
+- Écouter les sons en jeu et régler leurs volumes (`SoundPlayer`) : les enregistrements ElevenLabs sont chargés (9 sur 9), mais personne ne les a encore écoutés dans le jeu.
+- Personnages : les 12 skins montrent le même personnage modélisé ; il reste à en faire des variantes (peau, cheveux, tenue) et un visage animé.
 - Match en plusieurs sets, choix de l'ambiance (jour ou soir) depuis l'accueil.

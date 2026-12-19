@@ -38,9 +38,13 @@ namespace TennisPhone
 
         readonly Part body = new Part();
         readonly Part cheer = new Part();
+        readonly Part rest = new Part();
 
         /// <summary>Objet des bras levés du groupe, créé par Build ; null si le groupe est vide.</summary>
         public GameObject Arms { get; private set; }
+
+        /// <summary>Bras au repos, montrés quand les bras levés sont cachés.</summary>
+        public GameObject RestArms { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset()
@@ -73,26 +77,29 @@ namespace TennisPhone
         {
             Quaternion rotation = Quaternion.LookRotation(facing);
             Quaternion none = Quaternion.identity;
-            AddEllipsoid(body, false, seat, rotation, new Vector3(0f, 0.25f, 0f), new Vector3(0.36f, 0.5f, 0.3f), none, clothes);
-            AddEllipsoid(body, false, seat, rotation, new Vector3(0f, 0.62f, 0.02f), new Vector3(0.34f, 0.32f, 0.34f), none, skin);
-            AddEllipsoid(body, false, seat, rotation, new Vector3(0f, 0.66f, -0.02f), new Vector3(0.36f, 0.3f, 0.34f), none, hair);
+            // Silhouette humaine : buste aux épaules marquées, tête à sa taille, cuisses vers l'avant.
+            // Peu de formes par spectateur : les tribunes pleines doivent rester légères à dessiner.
+            Color trousers = Color.Lerp(clothes, Palette.Encre, 0.6f);
+            AddEllipsoid(body, true, seat, rotation, new Vector3(0f, 0.27f, 0f), new Vector3(0.38f, 0.56f, 0.25f), none, clothes);
+            AddEllipsoid(body, true, seat, rotation, new Vector3(0f, 0.455f, 0f), new Vector3(0.5f, 0.2f, 0.25f), none, clothes);
+            AddEllipsoid(body, true, seat, rotation, new Vector3(0f, 0.725f, 0.01f), new Vector3(0.21f, 0.275f, 0.225f), none, skin);
+            AddEllipsoid(body, true, seat, rotation, new Vector3(0f, 0.775f, -0.022f), new Vector3(0.232f, 0.215f, 0.24f), none, hair);
+            AddEllipsoid(body, true, seat, rotation, new Vector3(0f, 0.05f, 0.2f), new Vector3(0.38f, 0.15f, 0.44f), none, trousers);
 
-            Color eye = Palette.Encre;
             for (int side = -1; side <= 1; side += 2)
             {
-                AddEllipsoid(body, true, seat, rotation, new Vector3(side * 0.07f, 0.605f, 0.175f),
-                    new Vector3(0.05f, 0.075f, 0.04f), none, eye);
+                // Au repos : bras le long du buste, vers les genoux.
+                AddEllipsoid(rest, true, seat, rotation, new Vector3(side * 0.235f, 0.3f, 0.07f), new Vector3(0.11f, 0.4f, 0.14f),
+                    Quaternion.Euler(-14f, 0f, 0f), clothes);
 
                 // Bras levé en V, la main au bout.
                 Quaternion tilt = Quaternion.Euler(0f, 0f, -side * 24f);
-                var shoulder = new Vector3(side * 0.17f, 0.4f, 0.02f);
-                AddEllipsoid(cheer, true, seat, rotation, shoulder + tilt * new Vector3(0f, 0.22f, 0f),
-                    new Vector3(0.1f, 0.46f, 0.1f), tilt, clothes);
-                AddEllipsoid(cheer, true, seat, rotation, shoulder + tilt * new Vector3(0f, 0.47f, 0f),
-                    new Vector3(0.11f, 0.12f, 0.11f), tilt, skin);
+                var shoulder = new Vector3(side * 0.21f, 0.44f, 0.02f);
+                AddEllipsoid(cheer, true, seat, rotation, shoulder + tilt * new Vector3(0f, 0.25f, 0f),
+                    new Vector3(0.1f, 0.52f, 0.1f), tilt, clothes);
+                AddEllipsoid(cheer, true, seat, rotation, shoulder + tilt * new Vector3(0f, 0.53f, 0f),
+                    new Vector3(0.1f, 0.12f, 0.1f), tilt, skin);
             }
-
-            AddEllipsoid(cheer, true, seat, rotation, new Vector3(0f, 0.535f, 0.165f), new Vector3(0.1f, 0.075f, 0.04f), none, eye);
         }
 
         static void AddEllipsoid(Part part, bool small, Vector3 origin, Quaternion rotation, Vector3 center, Vector3 size,
@@ -135,6 +142,7 @@ namespace TennisPhone
             Transform holder = BuildPart(body, parent, name);
             Arms = BuildPart(cheer, holder, "Bras levés").gameObject;
             Arms.SetActive(false);
+            RestArms = BuildPart(rest, holder, "Bras au repos").gameObject;
             return holder;
         }
 

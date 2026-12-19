@@ -254,49 +254,122 @@ namespace TennisPhone
         // ---------------------------------------------------------------- Briques
 
         /// <summary>
-        /// Clameur du public : un souffle de voix qui monte et retombe, avec des applaudissements.
-        /// Du bruit filtré seulement : aucune voix enregistrée.
+        /// Applaudissements du public : des dizaines de spectateurs qui tapent chacun à leur
+        /// rythme, rejoignent peu à peu puis s'arrêtent un à un. Sur les gros points s'ajoutent
+        /// des cris de joie et des sifflets. Tout est fabriqué ici : aucun enregistrement.
         /// </summary>
-        /// <param name="seconds">Durée de la clameur.</param>
-        /// <param name="claps">Part des applaudissements, de 0 à 1.</param>
+        /// <param name="seconds">Durée.</param>
+        /// <param name="claps">Ampleur, de 0 (quelques mains) à 1 (toute la tribune, avec les cris).</param>
         public static AudioClip Crowd(float seconds, float claps)
         {
             float[] samples = Buffer(seconds);
+            int clappers = Mathf.RoundToInt(Mathf.Lerp(28f, 110f, claps));
+            for (int c = 0; c < clappers; c++)
+            {
+                // Chaque spectateur : son rythme, le timbre de ses mains, sa distance.
+                float period = 0.2f + 0.17f * (float)random.NextDouble();
+                float tone = 850f + 1900f * (float)random.NextDouble();
+                float near = (float)random.NextDouble();
+                float gain = 0.25f + 0.75f * near * near;
+                float start = 0.32f * Mathf.Pow((float)random.NextDouble(), 1.6f);
+                float stop = seconds * (0.42f + 0.56f * Mathf.Pow((float)random.NextDouble(), 0.7f));
+                for (float t = start; t < stop; t += period * (0.88f + 0.24f * (float)random.NextDouble()))
+                {
+                    float tired = Mathf.Clamp01((stop - t) / 0.5f);
+                    AddClap(samples, t, tone * (0.94f + 0.12f * (float)random.NextDouble()), gain * (0.55f + 0.45f * tired),
+                        Mathf.Lerp(0.011f, 0.005f, near));
+                }
+            }
+
+            // La salle : le fond diffus des mains les plus lointaines, qui suit la densité des applaudissements.
             float low = 0f;
             float high = 0f;
-            float body = 0f;
-            float clap = 0f;
-            float clapTone = 0f;
-            float clapLevel = 0f;
-            int nextClap = 0;
             for (int i = 0; i < samples.Length; i++)
             {
                 float t = Time(i);
-                float u = t / seconds;
+                float density = Mathf.Clamp01(t / 0.3f) * Mathf.Pow(Mathf.Clamp01(1f - t / seconds), 1.3f);
+                samples[i] += HighPass(LowPass(Noise(), 3800f, ref low), 700f, ref high) * density * 0.16f * (0.4f + 0.6f * claps);
+            }
 
-                // Montée rapide, tenue, longue retombée.
-                float envelope = Mathf.Clamp01(t / 0.18f) * Mathf.Pow(1f - u, 1.6f);
-
-                // Voix : bruit entre 350 Hz et 2,2 kHz, qui ondule comme une foule.
-                float noise = Noise();
-                float voice = HighPass(LowPass(noise, 2200f, ref low), 350f, ref high);
-                float swell = 0.75f + 0.25f * Mathf.Sin(Tau * 1.7f * t) * Mathf.Sin(Tau * 0.6f * t + 1f);
-                float rumble = LowPass(noise, 420f, ref body) * 0.5f;
-
-                // Applaudissements : de brefs claquements serrés, à intervalles irréguliers.
-                if (i >= nextClap)
+            if (claps > 0.8f)
+            {
+                int cheers = 7 + random.Next(4);
+                for (int c = 0; c < cheers; c++)
                 {
-                    clapLevel = 0.5f + 0.5f * (float)random.NextDouble();
-                    nextClap = i + (int)(SampleRate * (0.004f + 0.02f * (float)random.NextDouble()));
+                    float at = 0.05f + (seconds * 0.55f) * (float)random.NextDouble();
+                    AddCheer(samples, at, 0.45f + 0.5f * (float)random.NextDouble(), 230f + 260f * (float)random.NextDouble(),
+                        0.1f + 0.1f * (float)random.NextDouble());
                 }
 
-                clapLevel *= 0.994f;
-                float crack = HighPass(LowPass(Noise(), 5200f, ref clap), 1100f, ref clapTone) * clapLevel;
-
-                samples[i] = envelope * ((voice * swell + rumble) * 0.9f + crack * claps * 1.4f);
+                for (int w = 0; w < 2; w++)
+                {
+                    AddWhistle(samples, 0.25f + seconds * 0.4f * (float)random.NextDouble(), 0.07f);
+                }
             }
 
             return Finish("Public", samples);
+        }
+
+        /// <summary>Un claquement de mains : un bref éclat de bruit qui résonne à la hauteur du creux des mains.</summary>
+        static void AddClap(float[] samples, float at, float tone, float gain, float decay)
+        {
+            int start = Count(at);
+            int length = Count(decay * 7f);
+            float r = Mathf.Exp(-Mathf.PI * 900f / SampleRate);
+            float a1 = 2f * r * Mathf.Cos(Tau * tone / SampleRate);
+            float a2 = -r * r;
+            float y1 = 0f;
+            float y2 = 0f;
+            float perSample = 1f / (decay * SampleRate);
+            for (int i = 0; i < length && start + i < samples.Length; i++)
+            {
+                float envelope = Mathf.Min(1f, i / 22f) * Mathf.Exp(-i * perSample);
+                float y = Noise() * envelope + a1 * y1 + a2 * y2;
+                y2 = y1;
+                y1 = y;
+                samples[start + i] += y * gain * 0.2f;
+            }
+        }
+
+        /// <summary>Un cri de joie : une voix qui monte, faite d'harmoniques renforcées comme dans un « ouh ».</summary>
+        static void AddCheer(float[] samples, float at, float seconds, float pitch, float gain)
+        {
+            int start = Count(at);
+            int length = Count(seconds);
+            float phase = 0f;
+            float vibrato = 5f + 2f * (float)random.NextDouble();
+            for (int i = 0; i < length && start + i < samples.Length; i++)
+            {
+                float u = i / (float)length;
+                float frequency = pitch * (1f + 0.55f * Mathf.SmoothStep(0f, 1f, u * 1.6f) - 0.12f * u)
+                    * (1f + 0.012f * Mathf.Sin(Tau * vibrato * u * seconds));
+                phase += Tau * frequency / SampleRate;
+                float voice = 0f;
+                for (int k = 1; k <= 7; k++)
+                {
+                    float f = frequency * k;
+                    float formant = Mathf.Exp(-Mathf.Pow((f - 480f) / 260f, 2f)) + 0.55f * Mathf.Exp(-Mathf.Pow((f - 950f) / 330f, 2f)) + 0.05f;
+                    voice += Mathf.Sin(phase * k) * formant / k;
+                }
+
+                float envelope = Mathf.Clamp01(u / 0.12f) * Mathf.Clamp01((1f - u) / 0.3f);
+                samples[start + i] += (voice + Noise() * 0.08f) * envelope * gain;
+            }
+        }
+
+        /// <summary>Un sifflet d'encouragement : une note aiguë qui grimpe.</summary>
+        static void AddWhistle(float[] samples, float at, float gain)
+        {
+            int start = Count(at);
+            int length = Count(0.34f);
+            float phase = 0f;
+            for (int i = 0; i < length && start + i < samples.Length; i++)
+            {
+                float u = i / (float)length;
+                phase += Tau * Mathf.Lerp(1700f, 2900f, Mathf.SmoothStep(0f, 1f, u)) / SampleRate;
+                float envelope = Mathf.Clamp01(u / 0.08f) * Mathf.Clamp01((1f - u) / 0.25f);
+                samples[start + i] += Mathf.Sin(phase) * envelope * gain;
+            }
         }
 
         static void AddPointWon(float[] samples)

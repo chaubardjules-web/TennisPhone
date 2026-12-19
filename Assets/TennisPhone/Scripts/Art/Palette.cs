@@ -36,6 +36,22 @@ namespace TennisPhone
         public static readonly Color Gazon = Hex(0x3F8F4A);
         public static readonly Color GazonTondu = Hex(0x378242);
         public static readonly Color Brique = Hex(0x9E4A31);
+
+        /// <summary>Vrai pour le stade du soir : gazon sombre autour du court, ciel de crépuscule, projecteurs.</summary>
+        public static bool Evening;
+
+        /// <summary>Sol autour du court : terre de jour, gazon sombre le soir.</summary>
+        public static Color Abords => Evening ? Hex(0x3F8236) : Brique;
+
+        // Crépuscule : horizon encore chaud, ciel qui vire au bleu nuit.
+        public static readonly Color CrepusculeHorizon = Hex(0xD98A62);
+        public static readonly Color CrepusculeMilieu = Hex(0x3A4686);
+        public static readonly Color CrepusculeHaut = Hex(0x131D4A);
+        public static readonly Color CrepusculeBrume = Hex(0x232B5C);
+        public static readonly Color Projecteur = Hex(0xFFE7BC);
+        public static readonly Color CrepusculeAmbianceCiel = Hex(0x333E74);
+        public static readonly Color CrepusculeAmbianceHorizon = Hex(0x4A4460);
+        public static readonly Color CrepusculeAmbianceSol = Hex(0x2C372E);
         public static readonly Color Creme = Hex(0xFFF4DC);
         public static readonly Color Encre = Hex(0x17262B);
         public static readonly Color BoisFonce = Hex(0x7A4E2D);
@@ -112,10 +128,10 @@ namespace TennisPhone
         public static readonly Color Rouge = Hex(0xB8322A);
 
         /// <summary>Bandes paires du court, selon la surface choisie.</summary>
-        public static Color Court => Surface == Surface.Gazon ? Gazon : Sarcelle;
+        public static Color Court => Surface == Surface.Gazon ? (Evening ? Hex(0x62A53A) : Gazon) : Sarcelle;
 
         /// <summary>Bandes impaires du court, selon la surface choisie.</summary>
-        public static Color CourtStripe => Surface == Surface.Gazon ? GazonTondu : SarcelleProfonde;
+        public static Color CourtStripe => Surface == Surface.Gazon ? (Evening ? Hex(0x4A8B2C) : GazonTondu) : SarcelleProfonde;
 
         /// <summary>Couleur de la traînée et de l'anneau d'impact selon l'effet (de -1, slice, à +1, lift).</summary>
         public static Color TrailFor(float spin)

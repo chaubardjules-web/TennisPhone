@@ -79,7 +79,7 @@ namespace TennisPhone
             bool alleys = halfWidth - singlesHalf > 0.2f;
 
             Box(root, "Abords", new Vector3(0f, -0.05f, 0f),
-                new Vector3(halfWidth * 2f + 12f, 0.1f, halfLength * 2f + 24f), Palette.Brique);
+                new Vector3(halfWidth * 2f + 12f, 0.1f, halfLength * 2f + 24f), Palette.Abords);
 
             // Surface de jeu, en bandes alternées pour donner du relief à la profondeur.
             const int stripes = 12;
@@ -124,10 +124,7 @@ namespace TennisPhone
             {
                 string suffix = side < 0f ? " gauche" : " droit";
                 Box(net, "Poteau" + suffix, new Vector3(side * halfWidth, court.NetHeightPosts * 0.5f, 0f),
-                    new Vector3(0.08f, court.NetHeightPosts, 0.08f), Palette.BoisFonce);
-                Primitive(PrimitiveType.Sphere, net, "Boule de poteau" + suffix,
-                    new Vector3(side * halfWidth, court.NetHeightPosts + 0.03f, 0f), Quaternion.identity,
-                    Vector3.one * 0.11f, Palette.Creme);
+                    new Vector3(0.075f, court.NetHeightPosts, 0.075f), Palette.Encre);
             }
 
             // Le filet est découpé en panneaux pour suivre sa courbe : plus bas au centre.
@@ -144,21 +141,70 @@ namespace TennisPhone
                 panel.localPosition = new Vector3(x, 0f, 0f);
                 visual.NetPanels[i] = panel;
 
-                // Mailles : fines bandes horizontales espacées, pour voir à travers.
-                const int strands = 7;
-                for (int s = 0; s < strands; s++)
-                {
-                    float y = height * (s + 0.5f) / (strands + 1);
-                    Box(panel, "Maille", new Vector3(0f, y, 0f), new Vector3(panelWidth, 0.018f, 0.01f), Palette.Encre);
-                }
-
-                Box(panel, "Montant", new Vector3(-panelWidth * 0.5f, height * 0.5f, 0f),
-                    new Vector3(0.012f, height, 0.01f), Palette.Encre);
-                Box(panel, "Bande", new Vector3(0f, height - 0.03f, 0f), new Vector3(panelWidth, 0.06f, 0.02f), Palette.Creme);
+                // Maille fine : un seul rectangle par panneau, couvert d'un dessin de mailles répété.
+                Transform mesh = NetMesh(panel, panelWidth, height - 0.08f);
+                mesh.localPosition = new Vector3(0f, 0f, 0f);
+                Box(panel, "Bande", new Vector3(0f, height - 0.045f, 0f), new Vector3(panelWidth + 0.002f, 0.09f, 0.022f), Palette.Hex(0xFFFFFF));
             }
 
             Box(net, "Sangle centrale", new Vector3(0f, court.NetHeightCenter * 0.5f, 0f),
                 new Vector3(0.05f, court.NetHeightCenter, 0.015f), Palette.Creme);
+        }
+
+        /// <summary>Côté d'une maille du filet, en mètres.</summary>
+        const float NetCell = 0.045f;
+
+        static Material netMaterial;
+
+        /// <summary>Un panneau de filet : un rectangle dont le dessin de mailles se répète tous les 4,5 cm.</summary>
+        static Transform NetMesh(Transform parent, float width, float height)
+        {
+            if (netMaterial == null)
+            {
+                // Une maille : fil sombre sur deux bords, le reste transparent.
+                const int size = 32;
+                var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+                {
+                    name = "Maille du filet",
+                    wrapMode = TextureWrapMode.Repeat,
+                    filterMode = FilterMode.Trilinear,
+                    anisoLevel = 8,
+                };
+                var pixels = new Color[size * size];
+                Color thread = Palette.Encre;
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        bool onThread = x < 5 || y < 5;
+                        pixels[y * size + x] = new Color(thread.r, thread.g, thread.b, onThread ? 0.95f : 0.06f);
+                    }
+                }
+
+                texture.SetPixels(pixels);
+                texture.Apply(true, true);
+                netMaterial = Palette.NewVoile(Color.white);
+                netMaterial.name = "Filet";
+                netMaterial.mainTexture = texture;
+            }
+
+            var mesh = new Mesh { name = "Panneau de filet" };
+            float half = width * 0.5f;
+            mesh.vertices = new[] { new Vector3(-half, 0f, 0f), new Vector3(half, 0f, 0f), new Vector3(half, height, 0f), new Vector3(-half, height, 0f) };
+            float u0 = (parent.localPosition.x - half) / NetCell;
+            float u1 = (parent.localPosition.x + half) / NetCell;
+            float v1 = height / NetCell;
+            mesh.uv = new[] { new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, v1), new Vector2(u0, v1) };
+            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3 };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            var holder = new GameObject("Maille");
+            holder.transform.SetParent(parent, false);
+            holder.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = holder.AddComponent<MeshRenderer>();
+            Palette.AsVeil(renderer, netMaterial);
+            return holder.transform;
         }
 
         static void Line(CourtVisual visual, string name, float x, float z, float width, float length)
