@@ -1,14 +1,24 @@
 # Fabrique le personnage du jeu à partir de la forme 3D générée et de la planche validée :
 # nettoyage, allègement, couleurs projetées depuis les dessins, squelette, poids, export pour Unity.
 # Usage : python fabrique.py <dossier de sortie Unity>
-import sys, json, struct
+# Écrit dans ce dossier leo_maillage.bytes, leo_squelette.json et leo_couleurs.bytes ; ici, les images de contrôle
+# (apercu_*.png, controle_alignement.png), la carte leo_couleurs.png et leo_zones.png (lu par variantes.py, à
+# relancer ensuite pour les variantes de couleurs).
+import sys, json, struct, time
 import numpy as np, trimesh
 from PIL import Image
 from scipy import ndimage as ndi
 from scipy.signal import fftconvolve
+from scipy.spatial import cKDTree
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 import fast_simplification
+from rendu import Rendu
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else '.'
+T0 = time.time()
+def etape(nom):
+    print(f'[{time.time() - T0:5.0f} s] {nom}', flush=True)
 TARGET_FACES = 46000
 HEIGHT = 1.80
 
@@ -139,6 +149,7 @@ head = vy > 0.76
 Wv[head] = 0; Wv[head, 2] = 1
 dense_region = region_of(dense)
 
+etape('dessins et alignement')
 # ------------------------------------------------------------------ Dessins et alignement
 sheet = Image.open('../propositions/B_stylise_personnage.png').convert('RGB')
 BOXES = {'face': (60, 0, 950, 1530), 'dos': (1700, 0, 2640, 1530), 'profil': (1050, 0, 1560, 1530)}
@@ -259,8 +270,26 @@ def project(name, pts, weights=None, regions=None):
     return u + d[:, 0], v + d[:, 1]
 
 
+def fond_du_dessin(im, bg, ligne_sol):
+    """Fond du dessin : pixels de la couleur du fond reliés au bord de l'image ; sous « ligne_sol » (les
+    chevilles), les gris plus sombres aussi : l'ombre au sol. Le liseré clair autour du personnage n'en est pas."""
+    ecart = np.sqrt(((im - bg) ** 2).sum(-1))
+    terne = (im.max(-1) - im.min(-1)) < 14
+    clair = im.mean(-1)
+    ombre = terne & (clair < bg.mean() + 8) & (clair > 60)
+    ombre[:ligne_sol] = False
+    proche = (ecart < 26) | ombre
+    lab, _ = ndi.label(proche)
+    bord = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    return np.isin(lab, bord[bord > 0])
+
+
 # Contrôle : contour du maillage aligné, en rouge sur chaque dessin. Et cartes de couleurs sûres.
-ctrl = []; charts = {}
+# « charts » : cartes du corps (le fond et le liseré du dessin n'y sont jamais repris).
+# « charts_tete » : cartes d'origine, lues seulement pour dérouler la tête.
+# « prof » : distance en pixels au fond du dessin. « flou » : dessin adouci, sans le fond.
+LISERE = 4
+ctrl = []; charts = {}; charts_tete = {}; prof = {}; flou = {}
 for name in ('face', 'dos', 'profil'):
     im = images[name]
     pts = dense if name != 'profil' else head_pts
@@ -277,7 +306,18 @@ for name in ('face', 'dos', 'profil'):
     darker = im.mean(-1) < bg.mean() + 6
     trusted = inner & ~(near_edge & neutral & darker)
     _, (iy, ix) = ndi.distance_transform_edt(~trusted, return_indices=True)
+    charts_tete[name] = im[iy, ix]
+    if name == 'profil':
+        charts[name] = charts_tete[name]
+        continue
+    ligne_sol = int(base_project(name, np.array([[0.0, ANKLE_Y + 0.035, 0.0]]))[1][0])
+    prof[name] = ndi.distance_transform_edt(~fond_du_dessin(im, bg, ligne_sol))
+    trusted &= prof[name] >= LISERE
+    _, (iy, ix) = ndi.distance_transform_edt(~trusted, return_indices=True)
     charts[name] = im[iy, ix]
+    poids_flou = ndi.gaussian_filter(trusted.astype(np.float32), 2.0)
+    flou[name] = np.stack([ndi.gaussian_filter(im[..., k] * trusted, 2.0) for k in range(3)], axis=-1) / np.maximum(poids_flou, 1e-3)[..., None]
+    flou[name] = np.where(poids_flou[..., None] > 0.05, flou[name], charts[name])
 wtot = sum(c.shape[1] for c in ctrl)
 canvas = np.zeros((1530, wtot, 3), np.uint8); x = 0
 for c in ctrl:
@@ -311,7 +351,7 @@ reg_h = np.full(len(pts_h), 2)
 
 def sample(name, pts):
     u, v = project(name, pts, regions=reg_h)
-    im = charts[name]
+    im = charts_tete[name]
     ui = np.clip(np.round(u).astype(int), 0, im.shape[1] - 1); vi = np.clip(np.round(v).astype(int), 0, im.shape[0] - 1)
     return im[vi, ui]
 
@@ -338,6 +378,7 @@ atlas[:, :HEAD_X] = np.concatenate([charts[n] for n in order], axis=1).astype(np
 atlas[:HEAD_H, HEAD_X:] = head_chart.astype(np.uint8)
 atlas[HEAD_H:, HEAD_X:] = head_chart[-1:].astype(np.uint8).mean(axis=1, keepdims=True)
 
+etape('choix du dessin pour chaque face')
 # ------------------------------------------------------------------ Choix du dessin pour chaque face
 def depth_map(name, pts, farthest_sign, depth_axis):
     """Profondeur visible depuis une vue : valeur extrême de l'axe de profondeur en chaque pixel (demi-résolution)."""
@@ -363,39 +404,360 @@ d_front = depth_map('face', dense, 1.0, 2)
 d_back = depth_map('dos', dense, -1.0, 2)
 vis_front = visible('face', FC, 1.0, 2, d_front)
 vis_back = visible('dos', FC, -1.0, 2, d_back)
-s_front = np.clip(FN[:, 2], 0, 1) * vis_front
-s_back = np.clip(-FN[:, 2], 0, 1) * vis_back
-# Le profil ne sert qu'à la tête ; le même dessin sert aux deux côtés.
-is_head = FC[:, 1] > 0.70
-s_side = np.zeros(len(F))
-scores = np.stack([s_front, s_back, s_side], axis=1)
-choice = np.argmax(scores, axis=1)
-none = scores.max(1) <= 0
-choice[none] = np.where(FN[none, 2] >= 0, 0, 1)
-# Lissage : une face isolée prend le dessin de ses voisines.
+# Corps : dessin de face pour les faces tournées vers l'avant, de dos pour les autres. La tête a sa carte.
 adj = light.face_adjacency
-for _ in range(2):
-    votes = np.zeros((len(F), 3))
-    np.add.at(votes, (adj[:, 0], choice[adj[:, 1]]), 1)
-    np.add.at(votes, (adj[:, 1], choice[adj[:, 0]]), 1)
-    votes[np.arange(len(F)), choice] += 1.5
-    choice = np.argmax(votes, axis=1)
-# Tête : le dessin est choisi par l'angle autour de la tête (face, côtés, dos), sans tenir compte
-# des normales : les limites sont nettes et le visage vient en entier du dessin de face.
 head_faces = V[F][:, :, 1].min(1) > HEAD_Y0 + 0.012
 vth = np.degrees(np.arctan2(V[:, 0] - HEAD_AX, V[:, 2] - HEAD_AZ))
 fth = vth[F]
 straddle = (fth.max(1) - fth.min(1)) > 180
+
+# ------------------------------------------------------------------ Faces mal vues par les dessins
+# Flancs, dessous de bras, mains, dessus d'épaules, entrejambe : le dessin de face ou de dos y est vu en
+# enfilade (couleurs étirées), caché, ou tombe sur le liseré et le fond du dessin. Ces faces ne lisent plus
+# les dessins. Elles sont rangées, par morceaux d'un seul tenant (peu de sommets dédoublés), dans la partie
+# libre de la carte, sous la tête, et chaque pixel y reçoit une couleur lisse : celle des points bien vus du
+# même membre, à la même hauteur le long du membre (une manche reste une manche, un ourlet reste à sa place),
+# fondue entre le dessin de face et le dessin de dos selon l'orientation de la surface.
+RASANT = 0.35          # |normale·z| en dessous duquel le dessin est trop étiré
+BORD = 5.0             # distance minimale (pixels) entre une face lue dans un dessin et le fond du dessin
+ETIRE = 5.0            # « même hauteur » : un écart le long du membre compte cinq fois plus qu'en travers
+VOISINS = 16           # sources fondues pour chaque pixel cuit
+FONDU = 0.012          # rayon (unités du maillage) en dessous duquel les sources comptent autant
+LISSAGE = 4            # rayon (pixels) du lissage des morceaux cuits ; les bords nets (ourlets) sont gardés
+PAS_SOURCE = 0.004     # écart entre deux points sources
+HAUTEUR = 0.004        # écart de hauteur (unités) toléré ; au-delà, une source ne vaut vite plus pour « la même hauteur »
+MARGE = 5              # pixels autour de chaque morceau cuit
+BANDE = 24             # pixels laissés sous la carte de la tête
+
+vues = {}
+for ci, (name, sign, dmap) in enumerate((('face', 1.0, d_front), ('dos', -1.0, d_back))):
+    pu, pv = project(name, V, weights=Wv)
+    ih, iw = images[name].shape[:2]
+    ui = np.clip(np.round(pu).astype(int), 0, iw - 1); vi = np.clip(np.round(pv).astype(int), 0, ih - 1)
+    dedans = (pu >= 0) & (pu <= iw - 1) & (pv >= 0) & (pv <= ih - 1)
+    mh, mw = dmap.shape
+    vu = V[:, 2] * sign >= dmap[np.clip((pv / 2).astype(int), 0, mh - 1), np.clip((pu / 2).astype(int), 0, mw - 1)] - 0.02
+    vues[ci] = (np.where(dedans, prof[name][vi, ui], 0.0), vu, flou[name][vi, ui])
+vis_f = (vis_front, vis_back)
+
+
+def bien_vue(ci, rasant, bord):
+    sign = 1.0 if ci == 0 else -1.0
+    fond_px, vu, _ = vues[ci]
+    return (FN[:, 2] * sign >= rasant) & vis_f[ci] & vu[F].all(1) & (fond_px[F].min(1) >= bord)
+
+
+def composantes(aretes):
+    e = adj[aretes]
+    g = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(F), len(F)))
+    return connected_components(g, directed=False)[1]
+
+
+cand = np.where(FN[:, 2] >= 0, 0, 1)
+bonne = np.where(cand == 0, bien_vue(0, RASANT, BORD), bien_vue(1, RASANT, BORD))
+passable = np.where(cand == 0, bien_vue(0, 0.22, 2.5), bien_vue(1, 0.22, 2.5))
+# État de chaque face : 0 dessin de face, 1 dessin de dos, 2 mal vue, 3 tête.
+corps = ~head_faces
+for ci, sign in ((0, 1.0), (1, -1.0)):
+    de_ce_cote = corps & (cand == ci)
+    print('  ', order[ci], ':', int(de_ce_cote.sum()), 'faces ; rasantes', int((de_ce_cote & (FN[:, 2] * sign < RASANT)).sum()),
+          '; cachees', int((de_ce_cote & ~(vis_f[ci] & vues[ci][1][F].all(1))).sum()),
+          '; trop pres du fond du dessin', int((de_ce_cote & (vues[ci][0][F].min(1) < BORD)).sum()))
+etat = np.where(bonne, cand, 2)
+etat[head_faces] = 3
+rows = np.arange(len(F))
+for _ in range(2):      # pas de mouchetis : une face suit ses voisines
+    votes = np.zeros((len(F), 4))
+    np.add.at(votes, (adj[:, 0], etat[adj[:, 1]]), 1)
+    np.add.at(votes, (adj[:, 1], etat[adj[:, 0]]), 1)
+    vers_mal = (etat < 2) & (votes[:, 2] >= 2)
+    vers_bien = (etat == 2) & passable & (votes[rows, cand] >= 2)
+    etat[vers_mal] = 2; etat[vers_bien] = cand[vers_bien]
+comp = composantes(etat[adj[:, 0]] == etat[adj[:, 1]])
+etat[(etat < 2) & (np.bincount(comp)[comp] < 12)] = 2      # îlots de faces lues dans un dessin
+mal = etat == 2
+
+etape('morceaux')
+# Morceaux : faces mal vues voisines et tournées du même côté (±x, ±y, ±z).
+axe = np.argmax(np.abs(FN), axis=1)
+cote = axe * 2 + (FN[rows, axe] < 0)
+cote[~mal] = 6
+for _ in range(3):
+    votes = np.zeros((len(F), 7))
+    np.add.at(votes, (adj[:, 0], cote[adj[:, 1]]), 1)
+    np.add.at(votes, (adj[:, 1], cote[adj[:, 0]]), 1)
+    votes[rows, cote] += 1.5
+    votes[:, 6] = -1
+    cote = np.where(mal, np.argmax(votes, axis=1), 6)
+entre_mal = mal[adj[:, 0]] & mal[adj[:, 1]]
+comp = composantes(entre_mal & (cote[adj[:, 0]] == cote[adj[:, 1]]))
+# Les tout petits morceaux rejoignent le voisin avec lequel ils partagent le plus d'arêtes.
+taille = np.bincount(comp).astype(np.int64)
+parent = np.arange(len(taille))
+def racine(i):
+    while parent[i] != i:
+        parent[i] = parent[parent[i]]; i = parent[i]
+    return i
+e = adj[entre_mal & (comp[adj[:, 0]] != comp[adj[:, 1]])]
+liens = {}
+for a_, b_ in comp[e]:
+    liens.setdefault(a_, []).append(b_); liens.setdefault(b_, []).append(a_)
+for c_ in sorted((c for c in np.unique(comp[mal]) if taille[c] < 10), key=lambda c: taille[c]):
+    r = racine(c_)
+    if taille[r] >= 10 or c_ not in liens: continue
+    autres = [racine(x) for x in liens[c_]]
+    autres = [x for x in autres if x != r]
+    if not autres: continue
+    ids, nb = np.unique(autres, return_counts=True)
+    but = ids[np.argmax(nb)]
+    parent[r] = but; taille[but] += taille[r]
+    liens.setdefault(but, []).extend(liens[c_])
+comp = np.array([racine(c) for c in range(len(parent))])[comp]
+ids, morceau_mal = np.unique(comp[mal], return_inverse=True)
+NM = len(ids)
+morceau = np.full(len(F), -1); morceau[mal] = morceau_mal
+print('faces mal vues', int(mal.sum()), 'sur', int((~head_faces).sum()), 'du corps ;', NM, 'morceaux')
+
+# Repère plat de chaque morceau : vu selon sa normale moyenne, grand axe debout.
+aire = light.area_faces
+E1 = np.zeros((NM, 3)); E2 = np.zeros((NM, 3)); M0 = np.zeros((NM, 2)); DIM = np.zeros((NM, 2))
+for m in range(NM):
+    fm = np.where(morceau == m)[0]
+    nrm = (FN[fm] * aire[fm, None]).sum(0)
+    if np.linalg.norm(nrm) < 0.2 * aire[fm].sum():
+        k = np.bincount(cote[fm], minlength=6).argmax()
+        nrm = np.zeros(3); nrm[k // 2] = -1.0 if k % 2 else 1.0
+    nrm /= np.linalg.norm(nrm)
+    haut = np.array([0.0, 1.0, 0.0]) if abs(nrm[1]) < 0.9 else np.array([0.0, 0.0, 1.0])
+    a1 = np.cross(haut, nrm); a1 /= np.linalg.norm(a1); a2 = np.cross(nrm, a1)
+    pts = V[np.unique(F[fm])]
+    c2 = np.stack([pts @ a1, pts @ a2], axis=1)
+    if len(pts) > 3:
+        w_, vec = np.linalg.eigh(np.cov((c2 - c2.mean(0)).T))
+        g = vec[:, -1]                                   # grand axe -> vertical
+        a1, a2 = -g[1] * a1 + g[0] * a2, g[0] * a1 + g[1] * a2
+        c2 = np.stack([pts @ a1, pts @ a2], axis=1)
+    E1[m], E2[m] = a1, a2
+    M0[m] = c2.min(0); DIM[m] = c2.max(0) - c2.min(0)
+
+# Rangement en étagères dans la partie libre de la carte, à la plus grande échelle qui tient.
+CUIT_Y = HEAD_H + BANDE
+CUIT_W, CUIT_H = HEAD_W, ATLAS_H - CUIT_Y
+ordre_m = np.argsort(-DIM[:, 1])
+ech = 560.0
+while True:
+    wpx = np.ceil(DIM[:, 0] * ech).astype(int) + 2 * MARGE + 1
+    hpx = np.ceil(DIM[:, 1] * ech).astype(int) + 2 * MARGE + 1
+    pos = np.zeros((NM, 2), int); x_, y_, rang = 0, 0, 0; tient = wpx.max() <= CUIT_W
+    for m in ordre_m:
+        if x_ + wpx[m] > CUIT_W:
+            x_ = 0; y_ += rang; rang = 0
+        pos[m] = (x_, y_); x_ += wpx[m]; rang = max(rang, hpx[m])
+    if tient and y_ + rang <= CUIT_H: break
+    ech *= 0.95
+print('morceaux cuits a', round(ech), 'pixels par unite')
+
+
+def dans_la_carte(m, pts):
+    """Position (pixels de la carte) de points 3D rangés dans le morceau « m » (un indice par point)."""
+    x = pos[m, 0] + MARGE + ((pts * E1[m]).sum(1) - M0[m, 0]) * ech
+    y = pos[m, 1] + MARGE + ((pts * E2[m]).sum(1) - M0[m, 1]) * ech
+    return HEAD_X + x, CUIT_Y + y
+
+
+def treillis(pas):
+    """Points réguliers dans des triangles : pour chaque finesse, les triangles concernés et les poids de leurs points."""
+    for m in np.unique(pas):
+        i, j = np.meshgrid(np.arange(m + 1), np.arange(m + 1), indexing='ij')
+        ok = i + j <= m
+        w1 = i[ok] / m; w2 = j[ok] / m
+        yield np.where(pas == m)[0], np.stack([1 - w1 - w2, w1, w2], axis=1)
+
+
+def aux_points(B, valeurs):
+    """Valeurs par sommet (faces, 3, d) -> valeurs aux points du treillis (faces * points, d)."""
+    return np.einsum('pk,fkd->fpd', B, valeurs).reshape(-1, valeurs.shape[-1])
+
+
+# Membres : tronc (bassin, buste, tête) puis chaque os ; axe le long duquel la « hauteur » se mesure.
+MEMBRE_OS = np.array([0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+NMEMBRES = 11
+Wm = np.zeros((len(V), NMEMBRES))
+for os_, m in enumerate(MEMBRE_OS):
+    Wm[:, m] += Wv[:, os_]
+axes_m = [np.array([0.0, 1.0, 0.0])]
+for a_, b_ in (('hip', 'knee'), ('knee', 'ankle'), (None, None), ('shoulder', 'elbow'), ('elbow', 'palm')):
+    for tag in ('L', 'R'):
+        d = np.array([0.0, 1.0, 0.0]) if a_ is None else J[b_ + tag] - J[a_ + tag]
+        axes_m.append(d / np.linalg.norm(d))
+
+etape('sources')
+# Sources : semis serré de points sur les faces lues dans un dessin, avec la couleur qu'elles y montrent.
+# Le bas de la tête sert aux deux dessins : le cou cuit se raccorde à la carte de la tête.
+arete3 = np.maximum(np.maximum(np.linalg.norm(V[F[:, 0]] - V[F[:, 1]], axis=1), np.linalg.norm(V[F[:, 1]] - V[F[:, 2]], axis=1)),
+                    np.linalg.norm(V[F[:, 2]] - V[F[:, 0]], axis=1))
+bas_tete = np.where(head_faces & ~straddle & (FC[:, 1] < HEAD_Y0 + 0.05))[0]
+tete_pts = []; tete_col = []
+for f, B in treillis(np.clip(np.ceil(arete3[bas_tete] / PAS_SOURCE).astype(int), 1, 40)):
+    ff = bas_tete[f]
+    pts = aux_points(B, V[F[ff]])
+    th = aux_points(B, vth[F[ff]][..., None])[:, 0]
+    hu = np.clip((th - TH0) / (TH1 - TH0) * (HEAD_W - 1), 0, HEAD_W - 1).astype(int)
+    hv = np.clip((HEAD_Y1 - pts[:, 1]) / (HEAD_Y1 - HEAD_Y0) * (HEAD_H - 1), 0, HEAD_H - 1).astype(int)
+    tete_pts.append(pts); tete_col.append(head_chart[hv, hu])
+sources = []
+for ci, name in ((0, 'face'), (1, 'dos')):
+    lues = np.where(etat == ci)[0]
+    s_pts = list(tete_pts); s_col = list(tete_col); s_mem = [np.zeros(len(p), int) for p in tete_pts]
+    for f, B in treillis(np.clip(np.ceil(arete3[lues] / PAS_SOURCE).astype(int), 1, 40)):
+        ff = lues[f]
+        pts = aux_points(B, V[F[ff]]); wos = aux_points(B, Wv[F[ff]])
+        pu, pv = project(name, pts, weights=wos)
+        im = flou[name]
+        s_pts.append(pts); s_mem.append(np.argmax(aux_points(B, Wm[F[ff]]), axis=1))
+        s_col.append(im[np.clip(np.round(pv).astype(int), 0, im.shape[0] - 1), np.clip(np.round(pu).astype(int), 0, im.shape[1] - 1)])
+    sources.append((np.concatenate(s_pts), np.concatenate(s_col).astype(np.float64), np.concatenate(s_mem)))
+print('points sources', [len(s[0]) for s in sources])
+
+etape('cibles')
+# Cibles : chaque pixel des morceaux cuits, avec sa place sur le corps, son orientation et ses membres.
+fm = np.where(mal)[0]
+mm = morceau[fm]
+coins = np.stack([np.stack(dans_la_carte(mm, V[F[fm, k]]), axis=1) for k in range(3)], axis=1)      # (faces, 3, 2)
+etendue = (coins.max(1) - coins.min(1)).max(1)
+NPIX = CUIT_W * CUIT_H
+cumul = np.zeros((NPIX, 6 + NMEMBRES)); compte = np.zeros(NPIX)
+for f, B in treillis(np.clip(np.ceil(etendue * 1.5).astype(int), 2, 80)):
+    ff = fm[f]
+    p = aux_points(B, coins[f])
+    xi = np.clip(np.floor(p[:, 0]).astype(int) - HEAD_X, 0, CUIT_W - 1); yi = np.clip(np.floor(p[:, 1]).astype(int) - CUIT_Y, 0, CUIT_H - 1)
+    case = yi * CUIT_W + xi
+    vals = np.concatenate([aux_points(B, V[F[ff]]), aux_points(B, N[F[ff]]), aux_points(B, Wm[F[ff]])], axis=1)
+    for k in range(vals.shape[1]):
+        cumul[:, k] += np.bincount(case, weights=vals[:, k], minlength=NPIX)
+    compte += np.bincount(case, minlength=NPIX)
+pix = np.where(compte > 0)[0]
+cumul = cumul[pix] / compte[pix, None]
+c_pts = cumul[:, :3]; c_nrm = cumul[:, 3:6] / (np.linalg.norm(cumul[:, 3:6], axis=1, keepdims=True) + 1e-9); c_mem = cumul[:, 6:]
+c_face = smooth(-0.5, 0.5, c_nrm[:, 2])
+c_mem = np.where(c_mem >= np.minimum(0.15, c_mem.max(1, keepdims=True)), c_mem, 0.0)      # les membres qui comptent
+c_mem /= c_mem.sum(1, keepdims=True)
+print('pixels cuits', len(pix))
+
+etape('couleurs cuites')
+# Couleur d'un pixel cuit : les sources les plus proches du même membre « à la même hauteur », dans le dessin
+# de face et dans celui de dos, fondues selon l'orientation de la surface et la distance aux sources.
+# Là où la surface coupe l'axe du membre (dessus d'épaule, dessous d'ourlet, semelle, bout des doigts),
+# la hauteur ne veut plus rien dire : les sources les plus proches tout court.
+def desaccord(c1, c2):
+    """0 : même matière (à l'éclairage près) ; 1 : matières différentes. Se juge sur la teinte, pas sur la clarté."""
+    n1 = c1 / (c1.max(1, keepdims=True) + 16.0); n2 = c2 / (c2.max(1, keepdims=True) + 16.0)
+    return smooth(0.25, 0.5, np.linalg.norm(n1 - n2, axis=1))
+
+
+def plus_proches(pts_src, col_src, pts, etirement, d):
+    """Couleur fondue des sources voisines, distance à la plus proche et écart de hauteur (le long de l'axe)
+    avec elle. Quand les voisines sont de matières différentes (liseré marine et tissu blanc), seules celles
+    de la matière la plus présente sont fondues : pas de gris entre deux."""
+    etire = lambda q: q + (etirement - 1.0) * (q @ d)[:, None] * d
+    dist, k = cKDTree(etire(pts_src)).query(etire(pts), k=VOISINS, workers=-1)
+    wk = 1.0 / (dist ** 2 + FONDU ** 2)
+    cs = col_src[k]
+    moyenne = (cs * wk[..., None]).sum(1) / wk.sum(1, keepdims=True)
+    type_ = cs[np.arange(len(cs)), np.argmin(((cs - moyenne[:, None]) ** 2).sum(-1), axis=1)]     # la voisine la plus proche de la moyenne
+    wk = wk * (1 - desaccord(cs.reshape(-1, 3), np.repeat(type_, VOISINS, axis=0)).reshape(len(cs), VOISINS)) + 1e-9
+    return (cs * wk[..., None]).sum(1) / wk.sum(1, keepdims=True), dist[:, 0], np.abs((pts_src[k[:, 0]] - pts) @ d)
+
+
+par_membre = []
+for m in range(NMEMBRES):
+    cible = np.where(c_mem[:, m] > 0)[0]
+    if not len(cible): continue
+    d = axes_m[m]
+    en_travers = smooth(0.45, 0.75, np.abs(c_nrm[cible] @ d))
+    cols = []; poids = []
+    for ci in (0, 1):
+        s_pts, s_col, s_mem = sources[ci]
+        src = np.where(s_mem == m)[0]
+        if len(src) < VOISINS:           # membre sans rien de bien vu dans ce dessin : tout le dessin sert
+            src = np.arange(len(s_pts))
+        col = np.zeros((len(cible), 3)); dist = np.zeros(len(cible)); decalage = np.zeros(len(cible))
+        for etirement, part in ((ETIRE, 1.0 - en_travers), (1.0, en_travers)):
+            qui = part > 0
+            if qui.any():
+                c_, d_, h_ = plus_proches(s_pts[src], s_col[src], c_pts[cible[qui]], etirement, d)
+                col[qui] += c_ * part[qui, None]; dist[qui] += d_ * part[qui]
+                if etirement > 1: decalage[qui] += h_ * part[qui]
+        t = c_face[cible] if ci == 0 else 1.0 - c_face[cible]
+        # Un dessin qui n'a rien de bien vu à cette hauteur du membre (poignet mal aligné dans le dessin de dos)
+        # se tait : l'autre dessin, qui a le bracelet à la bonne hauteur, parle pour tout le tour.
+        cols.append(col); poids.append(np.maximum(t, 0.05) * np.exp(-(np.maximum(decalage - HAUTEUR, 0) / HAUTEUR) ** 2) / (dist + 0.02) + 1e-12)
+    part = poids[0] / (poids[0] + poids[1])                    # part du dessin de face
+    # Cette part est adoucie de proche en proche dans le morceau : pas de fine rayure là où, sur une ligne ou deux,
+    # un seul des dessins a une source à la bonne hauteur.
+    etale = np.zeros(NPIX); pese = np.zeros(NPIX)
+    etale[pix[cible]] = part; pese[pix[cible]] = 1.0
+    etale = ndi.gaussian_filter(etale.reshape(CUIT_H, CUIT_W), 2.5); pese = ndi.gaussian_filter(pese.reshape(CUIT_H, CUIT_W), 2.5)
+    part = (etale / np.maximum(pese, 1e-6)).ravel()[pix[cible]]
+    # Dessins en désaccord (col plus haut derrière que devant, ourlets décalés) : bascule franche de l'un à
+    # l'autre au milieu du flanc, plutôt qu'un mélange de deux couleurs qui n'existe dans aucun des deux.
+    # (La peau est plus sombre dans le dessin de dos : ce n'est pas un désaccord.)
+    net = desaccord(cols[0], cols[1])
+    part = part * (1 - net) + smooth(0.4, 0.6, part) * net
+    melange = cols[0] * part[:, None] + cols[1] * (1 - part)[:, None]
+    par_membre.append((m, cible, melange))
+# Près d'une articulation, deux membres comptent : leurs couleurs se fondent si elles s'accordent ; sinon
+# (manche blanche du buste contre peau du bras) seul le membre principal parle.
+principal = np.argmax(c_mem, axis=1)
+teinte_p = np.zeros((len(pix), 3))
+for m, cible, melange in par_membre:
+    qui = principal[cible] == m
+    teinte_p[cible[qui]] = melange[qui]
+teinte = np.zeros((len(pix), 3)); total_m = np.zeros(len(pix))
+for m, cible, melange in par_membre:
+    w_ = c_mem[cible, m] * (1 - desaccord(melange, teinte_p[cible]))
+    teinte[cible] += melange * w_[:, None]; total_m[cible] += w_
+teinte /= total_m[:, None]
+zone = np.zeros((NPIX, 3)); zone[pix] = teinte
+zone = zone.reshape(CUIT_H, CUIT_W, 3); peint = (compte > 0).reshape(CUIT_H, CUIT_W)
+# Lissage qui garde les bords nets : un pixel se fond avec ses voisins de couleur proche (plus de fines rayures
+# d'une hauteur à l'autre, les ourlets restent francs). Les morceaux sont assez écartés pour ne pas se mêler.
+somme = np.zeros_like(zone); total = np.zeros((CUIT_H, CUIT_W))
+for dy in range(-LISSAGE, LISSAGE + 1):
+    for dx in range(-LISSAGE, LISSAGE + 1):
+        autre = np.roll(zone, (dy, dx), axis=(0, 1)); la = np.roll(peint, (dy, dx), axis=(0, 1))
+        w_ = np.exp(-(dx * dx + dy * dy) / (2 * 2.5 ** 2) - ((autre - zone) ** 2).sum(-1) / (2 * 18.0 ** 2)) * la
+        somme += autre * w_[..., None]; total += w_
+zone = np.where(peint[..., None], somme / np.maximum(total, 1e-9)[..., None], 0.0)
+_, (iy, ix) = ndi.distance_transform_edt(~peint, return_indices=True)    # le vide prend la couleur voisine
+atlas[CUIT_Y:, HEAD_X:] = np.clip(zone[iy, ix] + 0.5, 0, 255).astype(np.uint8)
+
+# Pour variantes.py : 255 = carte de la tête (le visage que le jeu montre) ; 128 = ailleurs où des cheveux sont
+# possibles (têtes des dessins, haut du cou cuit) ; 0 = corps.
+zones = np.zeros((ATLAS_H, ATLAS_W), np.uint8)
+for name in order:
+    ligne_cou = int(base_project(name, np.array([[0.0, HEAD_Y0 - 0.02, 0.0]]))[1][0])
+    zones[:ligne_cou, offsets[name]:offsets[name] + charts[name].shape[1]] = 128
+zones[:CUIT_Y, HEAD_X:] = 255
+cou_cuit = np.zeros(NPIX, bool); cou_cuit[pix] = c_pts[:, 1] >= HEAD_Y0 - 0.03
+zones[CUIT_Y:, HEAD_X:] = np.where(cou_cuit.reshape(CUIT_H, CUIT_W)[iy, ix], 128, 0)
+Image.fromarray(zones).save('leo_zones.png')
+
+etape('sommets')
+# Dessin (ou morceau cuit) de chaque face : 0 face, 1 dos, 3 et 4 tête, 5 et plus : morceaux cuits.
+choice = etat.copy()
 choice[head_faces] = 3
 choice[head_faces & straddle] = 4
-print('faces par dessin', np.bincount(choice, minlength=5))
+choice[mal] = 5 + morceau[mal]
+NCODE = 5 + NM
+print('faces par dessin', np.bincount(np.minimum(choice, 5), minlength=6))
 
 # Sommets dédoublés aux coutures entre dessins.
 corner_v = F.reshape(-1)
 corner_c = np.repeat(choice, 3)
-keys = corner_v * 5 + corner_c
+keys = corner_v * NCODE + corner_c
 uniq, inv = np.unique(keys, return_inverse=True)
-nv = uniq // 5; nc = uniq % 5
+nv = uniq // NCODE; nc = uniq % NCODE
 P = V[nv]; NN = N[nv]
 UV = np.zeros((len(uniq), 2))
 for ci, name in enumerate(order):
@@ -413,6 +775,10 @@ for ci in (3, 4):
     v = (HEAD_Y1 - P[sel][:, 1]) / (HEAD_Y1 - HEAD_Y0) * (HEAD_H - 1)
     UV[sel, 0] = (HEAD_X + np.clip(u, 1, HEAD_W - 2)) / ATLAS_W
     UV[sel, 1] = 1.0 - np.clip(v, 1, HEAD_H - 2) / ATLAS_H
+sel = nc >= 5
+u, v = dans_la_carte(nc[sel] - 5, P[sel])
+UV[sel, 0] = u / ATLAS_W
+UV[sel, 1] = 1.0 - v / ATLAS_H
 TRI = inv.reshape(-1, 3)
 print('sommets finaux', len(P))
 
@@ -455,7 +821,27 @@ Image.fromarray(atlas).save('leo_couleurs.png')
 print('ecrit', len(blob), 'octets', 'atlas', atlas.shape)
 
 # ------------------------------------------------------------------ Aperçu
-tex = atlas.astype(np.float32)
+etape('apercus')
+# Couleurs : le maillage du jeu et sa carte, de face, côté gauche, de dos, côté droit ; puis la tête.
+rendu = Rendu(Pg, TRIg, UV)
+Image.fromarray(np.hstack([rendu.vue(atlas, a) for a in (0, 90, 180, 270)])).save('apercu_couleurs.png')
+Image.fromarray(np.hstack([rendu.vue(atlas, a, zoom=4.2, cy=1.6) for a in (0, 90, 180, 270)])).save('apercu_tete.png')
+# Ce que les dessins voient mal : trois quarts, dessus, dessous, puis le tronc sans les bras vu de côté,
+# le bras gauche et la jambe gauche vus de l'intérieur (ce qui se découvre quand le personnage bouge).
+os_face = idx[TRIg[:, 0], 0]
+bras_g = np.isin(os_face, (9, 11)); bras = np.isin(os_face, (9, 10, 11, 12)); jambe_g = np.isin(os_face, (3, 5, 7))
+Image.fromarray(np.vstack([
+    np.hstack([rendu.vue(atlas, 45), rendu.vue(atlas, 225), rendu.vue(atlas, 20, 62), rendu.vue(atlas, 200, -62)]),
+    np.hstack([rendu.vue(atlas, 90, faces=~bras, zoom=1.6, cy=1.12), rendu.vue(atlas, 270, faces=bras_g, zoom=1.9, cy=1.12),
+               rendu.vue(atlas, 110, 25, zoom=1.9, cy=1.12), rendu.vue(atlas, 270, faces=jambe_g, zoom=1.7, cy=0.5)]),
+])).save('apercu_flancs.png')
+# Zones : gris clair = dessin de face, gris foncé = dessin de dos, jaune = tête, couleurs = morceaux cuits.
+teintes = np.array([[205, 205, 205], [120, 120, 120], [0, 0, 0], [235, 215, 90], [235, 215, 90]], np.float32)
+graine = np.random.default_rng(3)
+teintes = np.vstack([teintes, graine.integers(40, 255, (NM, 3)) * np.array([1.0, 0.45, 1.0])])
+Image.fromarray(np.hstack([rendu.vue(None, a, couleurs=teintes[nc], ombre=0.5) for a in (0, 90, 180, 270)])).save('apercu_zones.png')
+
+etape('squelette')
 samples, fidx = trimesh.sample.sample_surface(trimesh.Trimesh(Pg, TRIg, process=False), 900000)
 tri = TRIg[fidx]
 a, b, c = Pg[tri[:, 0]], Pg[tri[:, 1]], Pg[tri[:, 2]]
@@ -463,9 +849,6 @@ v0, v1, v2 = b - a, c - a, samples - a
 d00 = (v0 * v0).sum(1); d01 = (v0 * v1).sum(1); d11 = (v1 * v1).sum(1); d20 = (v2 * v0).sum(1); d21 = (v2 * v1).sum(1)
 den = d00 * d11 - d01 * d01 + 1e-20
 bv = (d11 * d20 - d01 * d21) / den; bw = (d00 * d21 - d01 * d20) / den; bu = 1 - bv - bw
-uv = UV[tri[:, 0]] * bu[:, None] + UV[tri[:, 1]] * bv[:, None] + UV[tri[:, 2]] * bw[:, None]
-px = np.clip((uv[:, 0] * ATLAS_W).astype(int), 0, ATLAS_W - 1); py = np.clip(((1 - uv[:, 1]) * ATLAS_H).astype(int), 0, ATLAS_H - 1)
-col = tex[py, px]
 bone_col = np.array([[230, 60, 60], [60, 160, 230], [240, 220, 60], [80, 200, 90], [200, 90, 200], [250, 150, 40], [40, 200, 200],
                      [150, 150, 150], [90, 90, 90], [240, 120, 160], [120, 100, 240], [160, 230, 80], [230, 180, 120]], np.float32)
 wcol_v = (wts[:, :, None] * bone_col[idx]).sum(1)
@@ -480,10 +863,6 @@ def view(colors, ax_u, sign_u, ax_d, sign_d, zoom=1.0, cy=0.9):
     ok = (ui >= 0) & (ui < SZ) & (wi >= 0) & (wi < SZ)
     img[wi[ok], ui[ok]] = colors[order_][ok].astype(np.uint8)
     return img
-row1 = np.hstack([view(col, 0, -1, 2, 1), view(col, 2, -1, 0, 1), view(col, 0, 1, 2, -1), view(col, 2, 1, 0, -1)])
-Image.fromarray(row1).save('apercu_couleurs.png')
-row2 = np.hstack([view(col, 0, -1, 2, 1, 4.2, 1.6), view(col, 2, -1, 0, 1, 4.2, 1.6), view(col, 0, 1, 2, -1, 4.2, 1.6), view(col, 2, 1, 0, -1, 4.2, 1.6)])
-Image.fromarray(row2).save('apercu_tete.png')
 # Squelette par-dessus les poids.
 img = view(wcol, 0, -1, 2, 1)
 from PIL import ImageDraw
@@ -500,3 +879,4 @@ for panel in (0, 1):
         for n in ch:
             q = pt(n, panel); dr.ellipse([q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5], fill=(0, 0, 0))
 pim.save('apercu_squelette.png')
+etape('fini')
