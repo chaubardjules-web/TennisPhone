@@ -9,6 +9,7 @@ namespace TennisPhone
     public static class Textures
     {
         static Texture2D grain;
+        static Texture2D blades;
         static Texture2D wood;
         static Texture2D canvas;
         static Texture2D glow;
@@ -50,6 +51,33 @@ namespace TennisPhone
                 }
 
                 return grain;
+            }
+        }
+
+        /// <summary>
+        /// Brins d'herbe : un brin par point de l'image. Rouge : sa hauteur (un brin sur dix manque) ;
+        /// vert : sa teinte. L'image se répète sans raccord.
+        /// </summary>
+        public static Texture2D Blades
+        {
+            get
+            {
+                if (blades == null)
+                {
+                    const int size = 256;
+                    var random = new System.Random(23);
+                    var pixels = new Color[size * size];
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        float height = random.Next(10) == 0 ? 0f : 0.3f + 0.7f * (float)random.NextDouble();
+                        pixels[i] = new Color(height, (float)random.NextDouble(), (float)random.NextDouble(), 1f);
+                    }
+
+                    blades = Make("Brins", size, size, pixels, true);
+                    blades.filterMode = FilterMode.Bilinear;
+                }
+
+                return blades;
             }
         }
 

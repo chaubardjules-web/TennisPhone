@@ -180,6 +180,8 @@ namespace TennisPhone
             night.Bulbs.Build(root, "Ampoules", decor.BulbMaterial, 1f);
             night.Lamps.Build(root, "Lampes des projecteurs", Palette.NewGlow(3f), 12f);
 
+            BuildFlags(Group(root, "Drapeaux"));
+
             // Éclairs d'appareils photo, éteints au repos.
             Material flash = Palette.NewGlow(5f);
             Transform flashes = Group(root, "Eclairs");
@@ -214,6 +216,103 @@ namespace TennisPhone
 
         /// <summary>Force des ampoules des guirlandes au repos.</summary>
         public const float BulbIntensity = 1.5f;
+
+        /// <summary>
+        /// Drapeaux aux couleurs des deux camps, en haut du mur de fond des quatre tribunes : ils
+        /// claquent dans le vent (shader « TennisPhone/Flag »).
+        /// </summary>
+        static void BuildFlags(Transform parent)
+        {
+            Shader shader = Shader.Find("TennisPhone/Flag");
+            if (shader == null)
+            {
+                return;
+            }
+
+            const int columns = 14;
+            const int rows = 5;
+            const float width = 1.5f;
+            const float height = 0.95f;
+            var vertices = new Vector3[(columns + 1) * (rows + 1)];
+            var uvs = new Vector2[vertices.Length];
+            for (int c = 0; c <= columns; c++)
+            {
+                for (int r = 0; r <= rows; r++)
+                {
+                    int index = c * (rows + 1) + r;
+                    vertices[index] = new Vector3(width * c / columns, height * r / rows, 0f);
+                    uvs[index] = new Vector2(c / (float)columns, r / (float)rows);
+                }
+            }
+
+            var triangles = new int[columns * rows * 6];
+            int t = 0;
+            for (int c = 0; c < columns; c++)
+            {
+                for (int r = 0; r < rows; r++)
+                {
+                    int a = c * (rows + 1) + r;
+                    int b = a + rows + 1;
+                    triangles[t++] = a;
+                    triangles[t++] = a + 1;
+                    triangles[t++] = b;
+                    triangles[t++] = b;
+                    triangles[t++] = a + 1;
+                    triangles[t++] = b + 1;
+                }
+            }
+
+            var mesh = new Mesh { name = "Drapeau", vertices = vertices, uv = uvs, triangles = triangles };
+            mesh.RecalculateBounds();
+            Bounds bounds = mesh.bounds;
+            bounds.Expand(0.6f);
+            mesh.bounds = bounds;
+
+            Color[] cloths = { Palette.Framboise, Palette.Lavande, Palette.Creme, Palette.Moutarde };
+            Color[] stripes = { Palette.Creme, Palette.Creme, Palette.Framboise, Palette.Encre };
+            var materials = new Material[cloths.Length];
+            for (int i = 0; i < materials.Length; i++)
+            {
+                materials[i] = new Material(shader) { name = "Drapeau " + (i + 1) };
+                materials[i].SetColor("_Color", cloths[i] * 0.9f);
+                materials[i].SetColor("_Stripe", stripes[i] * 0.9f);
+                materials[i].SetFloat("_Phase", i * 1.7f);
+            }
+
+            // Mâts : en haut du mur de fond des tribunes de côté (x = ±14,6) et de bout (z = ±31,1).
+            var spots = new List<Vector3>();
+            foreach (float side in new[] { -1f, 1f })
+            {
+                for (float z = -20f; z <= 20.01f; z += 8f)
+                {
+                    spots.Add(new Vector3(side * 14.6f, 5.35f, z));
+                }
+
+                for (float x = -15f; x <= 15.01f; x += 7.5f)
+                {
+                    spots.Add(new Vector3(x, 6.2f, side * 31.1f));
+                }
+            }
+
+            Material pole = Palette.Mat(Palette.Hex(0xD9D2C2));
+            for (int i = 0; i < spots.Count; i++)
+            {
+                const float mast = 2.6f;
+                CourtBuilder.Primitive(PrimitiveType.Cylinder, parent, "Mât", spots[i] + Vector3.up * (mast * 0.5f), Quaternion.identity,
+                    new Vector3(0.05f, mast * 0.5f, 0.05f), pole).GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var flag = new GameObject("Drapeau");
+                flag.transform.SetParent(parent, false);
+                flag.transform.localPosition = spots[i] + Vector3.up * (mast - height - 0.05f);
+
+                // Le vent souffle du même côté pour tous : ils flottent vers +x, un peu de biais.
+                flag.transform.localRotation = Quaternion.Euler(0f, -18f + (i % 3) * 6f, 0f);
+                flag.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = flag.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = materials[i % materials.Length];
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+        }
 
         /// <summary>Nombre d'éclairs d'appareils photo visibles au même instant, au plus.</summary>
         const int FlashCount = 16;
@@ -539,6 +638,12 @@ namespace TennisPhone
             image.wrapModeU = TextureWrapMode.Mirror;
             image.wrapModeV = TextureWrapMode.Clamp;
             Material material = Palette.NewSprite(image, Color.white, 0.5f, 0f);
+            if (material != null)
+            {
+                // Les cimes se balancent doucement.
+                material.SetFloat("_Wind", 0.022f);
+            }
+
             var trees = new SpriteMesh();
             const float height = 12.5f;
             const float tile = 25f;
@@ -1406,8 +1511,9 @@ namespace TennisPhone
                 }
             }
 
-            // Jusqu'à vingt-cinq éclairs par seconde au plus fort de l'ovation.
-            float rate = 25f * Mathf.Clamp01((crowdCheer - 0.3f) * 1.6f);
+            // Jusqu'à vingt-cinq éclairs par seconde au plus fort de l'ovation ; le reste du temps,
+            // un appareil photo se déclenche de loin en loin.
+            float rate = 0.45f + 25f * Mathf.Clamp01((crowdCheer - 0.3f) * 1.6f);
             if (rate <= 0f || Random.value > rate * Time.deltaTime || flashEnds[nextFlash] > 0f)
             {
                 return;

@@ -161,6 +161,19 @@ namespace TennisPhone
         /// <summary>Durée de la célébration en cours : plus longue après un jeu, le temps du plan sur le joueur.</summary>
         float celebrationLength = CelebrationDuration;
 
+        // Temps fort : après un très beau point, un bref ralenti et un plan bas sur le vainqueur,
+        // qui serre le poing sans sauter. Rare : jamais deux fois en moins de cinq points.
+        const float BigPointDuration = 1.7f;
+        const float BigPointSlowdown = 0.3f;
+        const int BigPointSpacing = 5;
+        float bigPointAt = -100f;
+        int bigPointTeam;
+        int pointsSinceBig = BigPointSpacing;
+        bool slowed;
+
+        /// <summary>Vrai quand le vainqueur fête le point poing serré, sans sauter.</summary>
+        bool poised;
+
         /// <summary>Camp qui a gagné le dernier point, tant que la balle est morte ; -1 sinon.</summary>
         int lastWinner = -1;
 
@@ -497,6 +510,8 @@ namespace TennisPhone
 
         void OnNetTouched(Vector3 position)
         {
+            // Le filet encaisse la balle : une onde part de l'impact (shader du filet).
+            Shader.SetGlobalVector("_NetHit", new Vector4(position.x, position.y, Time.timeSinceLevelLoad, position.z >= 0f ? -1f : 1f));
             effects.PushNet(position);
         }
 
@@ -569,6 +584,19 @@ namespace TennisPhone
                 : CelebrationDuration;
             heroPick++;
 
+            // Un jeu sur deux se fête poing serré plutôt qu'en sautant.
+            poised = point.Result == ScoreEvent.Game && heroPick % 2 == 0;
+            pointsSinceBig++;
+            bool beauty = point.Result == ScoreEvent.Point && (point.Ace || (point.Winner && point.RallyShots >= 5));
+            if (beauty && !rally.Attract && pointsSinceBig >= BigPointSpacing)
+            {
+                pointsSinceBig = 0;
+                bigPointAt = Time.unscaledTime;
+                bigPointTeam = point.WinnerTeam;
+                poised = true;
+                celebrationLength = 2f;
+            }
+
             if (point.Result != ScoreEvent.Point && !rally.Attract)
             {
                 // Jeu ou set gagné : des confettis tombent sur le camp du vainqueur.
@@ -588,6 +616,7 @@ namespace TennisPhone
         {
             celebratingTeam = -1;
             crowdShotAt = -1f;
+            bigPointAt = -100f;
             decorAnimator.Calm();
             confetti.Stop();
             crowdConfetti.Stop();
@@ -628,6 +657,49 @@ namespace TennisPhone
             Vector3 forward = (target - position).normalized;
             view.fieldOfView = CrowdShotFieldOfView;
             view.transform.SetPositionAndRotation(position + forward * (0.45f * elapsed), Quaternion.LookRotation(forward));
+        }
+
+        /// <summary>Vrai pendant le plan du temps fort.</summary>
+        bool BigPointShot => Time.unscaledTime - bigPointAt < BigPointDuration;
+
+        /// <summary>Le temps fort : le jeu passe au ralenti le temps du plan, puis reprend son cours.</summary>
+        void UpdateBigPoint(MatchEngine engine)
+        {
+            if (BigPointShot && engine.CurrentPhase != MatchEngine.Phase.PointOver)
+            {
+                bigPointAt = -100f;
+            }
+
+            if (BigPointShot)
+            {
+                slowed = true;
+                Time.timeScale = Mathf.MoveTowards(Time.timeScale, BigPointSlowdown, Time.unscaledDeltaTime * 5f);
+            }
+            else if (slowed)
+            {
+                Time.timeScale = Mathf.MoveTowards(Time.timeScale, 1f, Time.unscaledDeltaTime * 3.5f);
+                slowed = Time.timeScale < 1f;
+            }
+        }
+
+        /// <summary>
+        /// Plan du temps fort : bas, proche, un peu de côté ; la caméra glisse autour du joueur et
+        /// s'approche pendant qu'il serre le poing.
+        /// </summary>
+        void PlaceBigPointShot(Camera view, AthleteView athlete, float elapsed)
+        {
+            CharacterModel model = athlete.Model;
+            Vector3 feet = athlete.Athlete.Position;
+            feet.y = 0f;
+            Vector3 forward = model.Root.forward;
+            Vector3 right = model.Root.right;
+            float lit = sun != null && Vector3.Dot(sun.transform.forward, right) > 0f ? -1f : 1f;
+            float turn = Mathf.Deg2Rad * lit * (40f - 11f * elapsed);
+            float distance = 3.3f - 0.3f * elapsed;
+            Vector3 from = feet + (forward * Mathf.Cos(turn) + right * Mathf.Sin(turn)) * distance + Vector3.up * 1.0f;
+            Vector3 target = feet + Vector3.up * 1.36f;
+            view.fieldOfView = 31f;
+            view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
         }
 
         /// <summary>
@@ -1007,7 +1079,7 @@ namespace TennisPhone
 
                 // Trois ou quatre sauts de joie, puis il reste le poing levé, à peine sautillant.
                 float spring = Mathf.Lerp(1f, 0.28f, Mathf.InverseLerp(1.2f, 1.8f, celebration));
-                float hop = happy ? 0.2f * fade * spring * Mathf.Abs(Mathf.Sin(celebration * 7f + athlete.Index)) : 0f;
+                float hop = happy && !poised ? 0.2f * fade * spring * Mathf.Abs(Mathf.Sin(celebration * 7f + athlete.Index)) : 0f;
                 bool deadBall = engine.CurrentPhase == MatchEngine.Phase.PointOver || engine.CurrentPhase == MatchEngine.Phase.SetOver;
                 bool cheering = (happy || (deadBall && athlete.Team == lastWinner)) && lastWinner >= 0;
                 bool gloomy = beaten || (deadBall && lastWinner >= 0 && athlete.Team != lastWinner);
@@ -1022,7 +1094,12 @@ namespace TennisPhone
                 // Visage : concentré pendant l'échange, crispé à la frappe, joyeux ou déçu ensuite.
                 float sinceSwing = (float)(engine.SimTime - athlete.SwingTime);
                 Mood mood = Mood.Neutral;
-                if (cheering)
+                if (happy && poised)
+                {
+                    // Poing serré : le visage est décidé, pas hilare.
+                    mood = Mood.Effort;
+                }
+                else if (cheering)
                 {
                     mood = Mood.Joy;
                 }
@@ -1054,7 +1131,7 @@ namespace TennisPhone
                 }
 
                 // Pendant le plan sur le joueur, le vainqueur regarde la caméra.
-                bool posing = heroShot && happy && !watching;
+                bool posing = (heroShot || BigPointShot) && happy && !watching;
                 if (posing)
                 {
                     int shown = rally.ViewCount == 2 && rally.ViewTeam(1) == athlete.Team ? 1 : 0;
@@ -1098,8 +1175,8 @@ namespace TennisPhone
 
                 model.Move(position, velocity, deltaTime, hop);
 
-                PoseRacket(engine, athlete, position + Vector3.up * hop, fade, view.Sadness, view.HasContact, view.Contact,
-                    out Vector3 hand, out Quaternion rotation, out float freeLift, out float support);
+                PoseRacket(engine, athlete, position + Vector3.up * hop, poised ? 0f : fade, view.Sadness, view.HasContact, view.Contact,
+                    out Vector3 hand, out Quaternion rotation, out float freeLift, out float support, poised ? fade : 0f);
 
                 // La main libre tient le cœur de la raquette en attente ; la raquette reste dans
                 // la main, même quand le geste demandé dépasse la longueur du bras.
@@ -1131,7 +1208,7 @@ namespace TennisPhone
         /// service, service, coup droit ou revers, joie. Tout est calculé d'après l'heure du match.
         /// </summary>
         static void PoseRacket(MatchEngine engine, Athlete athlete, Vector3 feet, float joy, float sad, bool hasContact,
-            Vector3 contact, out Vector3 hand, out Quaternion rotation, out float freeLift, out float support)
+            Vector3 contact, out Vector3 hand, out Quaternion rotation, out float freeLift, out float support, float poise = 0f)
         {
             // Sens dans lequel il regarde, le long du court.
             float facing = -athlete.Sign;
@@ -1248,6 +1325,16 @@ namespace TennisPhone
                 freeLift = joy * (0.7f + 0.3f * pump);
                 support = 1f - joy;
             }
+            else if (poise > 0f)
+            {
+                // Poing serré : la raquette basse le long du corps, le poing libre devant la poitrine,
+                // secoué de petits coups secs.
+                float shake = Mathf.Abs(Mathf.Sin((float)now * 8f + athlete.Index));
+                offset = Vector3.Lerp(offset, new Vector3(side * 0.36f, 0.82f, 0.06f * facing), poise);
+                pitch = Mathf.Lerp(pitch, -12f, poise);
+                freeLift = poise * (0.46f + 0.1f * shake);
+                support = 1f - poise;
+            }
             else if (sad > 0f)
             {
                 // Déception : la raquette pend au bout du bras.
@@ -1310,6 +1397,8 @@ namespace TennisPhone
                 crowdShotAt = -1f;
             }
 
+            UpdateBigPoint(engine);
+
             // D'abord un gros plan sur le joueur de chaque vue, puis la tribune.
             bool heroShot = crowdShotAt >= 0f && Time.time >= crowdShotAt && Time.time < crowdShotAt + HeroShotDuration;
             bool crowdShot = crowdShotAt >= 0f && Time.time >= crowdShotAt + HeroShotDuration;
@@ -1353,6 +1442,13 @@ namespace TennisPhone
                 }
 
                 int team = rally.ViewTeam(i);
+                if (BigPointShot && (!split || team == bigPointTeam))
+                {
+                    Athlete[] winners = engine.Team(bigPointTeam);
+                    PlaceBigPointShot(views[i], athletes[winners[heroPick % winners.Length].Index], Time.unscaledTime - bigPointAt);
+                    continue;
+                }
+
                 if (heroShot)
                 {
                     // Vue entière : le vainqueur. Écran scindé : chaque moitié montre son joueur.

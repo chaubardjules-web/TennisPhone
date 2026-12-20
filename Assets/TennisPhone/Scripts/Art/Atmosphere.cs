@@ -28,6 +28,9 @@ namespace TennisPhone
                 sun.type = LightType.Directional;
                 // Le soir, la lumière vient des projecteurs : plus haute, blanche et froide.
                 sun.transform.rotation = Quaternion.Euler(day ? 52f : 41f, day ? 82f : 64f, 0f);
+
+                // Le gazon s'en sert pour l'ombre du filet.
+                Shader.SetGlobalVector("_SunDir", -sun.transform.forward);
                 sun.color = day ? Palette.SoleilJour : Palette.Projecteur;
                 // Soleil et lumière d'ambiance s'additionnent : leur somme sur le sol reste proche
                 // de 1, pour que les couleurs de la palette arrivent telles quelles à l'écran.

@@ -118,8 +118,74 @@ namespace TennisPhone
             Line(visual, "Marque centrale (camp 0)", 0f, -halfLength + 0.15f, LineWidth, 0.3f);
             Line(visual, "Marque centrale (camp 1)", 0f, halfLength - 0.15f, LineWidth, 0.3f);
 
+            // Les shaders du gazon connaissent le court : lignes sans brins, usure, ombre du filet.
+            Shader.SetGlobalVector("_CourtDims", new Vector4(halfWidth, halfLength, court.ServiceLine, singlesHalf));
+            Shader.SetGlobalVector("_NetDims", new Vector4(court.NetHalfWidth, court.NetHeightCenter, court.NetHeightPosts, 0f));
+            Shader.SetGlobalVector("_NetHit", new Vector4(0f, 0f, -100f, 0f));
+            if (Palette.Evening)
+            {
+                BuildGrass(root, halfWidth + 6f, halfLength + 12f);
+            }
+
             BuildNet(visual, court);
             return visual;
+        }
+
+        /// <summary>Nombre de couches de brins d'herbe, et hauteur des plus hauts brins, en mètres.</summary>
+        const int GrassLayers = 10;
+        const float GrassHeight = 0.036f;
+
+        /// <summary>
+        /// Brins d'herbe en relief sur tout le sol du stade : des couches fines empilées, chacune ne
+        /// gardant que les brins assez hauts (shader « TennisPhone/GrassShell »).
+        /// </summary>
+        static void BuildGrass(Transform root, float halfX, float halfZ)
+        {
+            Material material = Palette.GrassShell;
+            if (material == null)
+            {
+                return;
+            }
+
+            var vertices = new Vector3[GrassLayers * 4];
+            var normals = new Vector3[GrassLayers * 4];
+            var uvs = new Vector2[GrassLayers * 4];
+            var triangles = new int[GrassLayers * 6];
+            for (int i = 0; i < GrassLayers; i++)
+            {
+                // Les couches du haut d'abord : elles cachent une partie de celles du dessous.
+                int layer = GrassLayers - i;
+                float level = layer / (float)GrassLayers;
+                float y = 0.003f + GrassHeight * level;
+                int v = i * 4;
+                vertices[v] = new Vector3(-halfX, y, -halfZ);
+                vertices[v + 1] = new Vector3(-halfX, y, halfZ);
+                vertices[v + 2] = new Vector3(halfX, y, halfZ);
+                vertices[v + 3] = new Vector3(halfX, y, -halfZ);
+                for (int k = 0; k < 4; k++)
+                {
+                    normals[v + k] = Vector3.up;
+                    uvs[v + k] = new Vector2(level, 0f);
+                }
+
+                int t = i * 6;
+                triangles[t] = v;
+                triangles[t + 1] = v + 1;
+                triangles[t + 2] = v + 2;
+                triangles[t + 3] = v;
+                triangles[t + 4] = v + 2;
+                triangles[t + 5] = v + 3;
+            }
+
+            var mesh = new Mesh { name = "Brins d'herbe", vertices = vertices, normals = normals, uv = uvs, triangles = triangles };
+            mesh.RecalculateBounds();
+            var holder = new GameObject("Brins d'herbe");
+            holder.transform.SetParent(root, false);
+            holder.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = holder.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = true;
         }
 
         static void BuildNet(CourtVisual visual, CourtDimensions court)
@@ -130,97 +196,95 @@ namespace TennisPhone
             float halfWidth = court.NetHalfWidth;
             visual.NetHalfWidth = halfWidth;
 
+            // Poteaux ronds, vert sombre, coiffés d'un bouchon.
+            Color post = Palette.Hex(0x16352A);
             foreach (float side in new[] { -1f, 1f })
             {
                 string suffix = side < 0f ? " gauche" : " droit";
-                Box(net, "Poteau" + suffix, new Vector3(side * halfWidth, court.NetHeightPosts * 0.5f, 0f),
-                    new Vector3(0.075f, court.NetHeightPosts, 0.075f), Palette.Encre);
+                float height = court.NetHeightPosts + 0.03f;
+                Primitive(PrimitiveType.Cylinder, net, "Poteau" + suffix, new Vector3(side * (halfWidth + 0.03f), height * 0.5f, 0f),
+                    Quaternion.identity, new Vector3(0.085f, height * 0.5f, 0.085f), post);
+                Primitive(PrimitiveType.Sphere, net, "Bouchon" + suffix, new Vector3(side * (halfWidth + 0.03f), height, 0f),
+                    Quaternion.identity, new Vector3(0.095f, 0.05f, 0.095f), post);
             }
 
-            // Le filet est découpé en panneaux pour suivre sa courbe : plus bas au centre.
+            // Repères le long du filet, gardés pour les effets qui cherchent où la balle a touché.
             const int panels = 16;
             float panelWidth = halfWidth * 2f / panels;
             visual.NetPanels = new Transform[panels];
             for (int i = 0; i < panels; i++)
             {
-                float x = -halfWidth + panelWidth * (i + 0.5f);
-                float height = court.NetHeightAt(x);
-
-                var panel = new GameObject("Panneau " + (i + 1)).transform;
+                var panel = new GameObject("Repère " + (i + 1)).transform;
                 panel.SetParent(net, false);
-                panel.localPosition = new Vector3(x, 0f, 0f);
+                panel.localPosition = new Vector3(-halfWidth + panelWidth * (i + 0.5f), 0f, 0f);
                 visual.NetPanels[i] = panel;
-
-                // Maille fine : un seul rectangle par panneau, couvert d'un dessin de mailles répété.
-                Transform mesh = NetMesh(panel, panelWidth, height - 0.08f);
-                mesh.localPosition = new Vector3(0f, 0f, 0f);
-                // La bande suit la pente du filet d'un bord du panneau à l'autre : pas de marche entre deux panneaux.
-                float leftHeight = court.NetHeightAt(x - panelWidth * 0.5f);
-                float rightHeight = court.NetHeightAt(x + panelWidth * 0.5f);
-                Transform band = Primitive(PrimitiveType.Cube, panel, "Bande", new Vector3(0f, (leftHeight + rightHeight) * 0.5f - 0.045f, 0f),
-                    Quaternion.Euler(0f, 0f, Mathf.Atan2(rightHeight - leftHeight, panelWidth) * Mathf.Rad2Deg),
-                    new Vector3(panelWidth + 0.01f, 0.09f, 0.022f), Palette.Hex(0xFFFFFF));
-                band.GetComponent<Renderer>().sharedMaterial = Palette.Lumineux(Palette.Hex(0xFFFFFF), Palette.Hex(0xFFFFFF) * 0.35f);
             }
 
-            Box(net, "Sangle centrale", new Vector3(0f, court.NetHeightCenter * 0.5f, 0f),
-                new Vector3(0.05f, court.NetHeightCenter, 0.015f), Palette.Creme);
+            NetMesh(net, court);
         }
 
-        /// <summary>Côté d'une maille du filet, en mètres.</summary>
-        const float NetCell = 0.045f;
-
-        static Material netMaterial;
-
-        /// <summary>Un panneau de filet : un rectangle dont le dessin de mailles se répète tous les 4,5 cm.</summary>
-        static Transform NetMesh(Transform parent, float width, float height)
+        /// <summary>
+        /// Le filet : un seul maillage qui suit sa courbe (plus bas au centre), fin assez pour onduler.
+        /// La maille, la bande et la sangle sont dessinées par le shader « TennisPhone/Net ».
+        /// </summary>
+        static void NetMesh(Transform parent, CourtDimensions court)
         {
-            if (netMaterial == null)
+            Shader shader = Shader.Find("TennisPhone/Net");
+            if (shader == null)
             {
-                // Une maille : fil sombre sur deux bords, le reste transparent.
-                const int size = 32;
-                var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
-                {
-                    name = "Maille du filet",
-                    wrapMode = TextureWrapMode.Repeat,
-                    filterMode = FilterMode.Trilinear,
-                    anisoLevel = 8,
-                };
-                var pixels = new Color[size * size];
-                Color thread = Palette.Encre;
-                for (int y = 0; y < size; y++)
-                {
-                    for (int x = 0; x < size; x++)
-                    {
-                        bool onThread = x < 5 || y < 5;
-                        pixels[y * size + x] = new Color(thread.r, thread.g, thread.b, onThread ? 0.95f : 0.06f);
-                    }
-                }
-
-                texture.SetPixels(pixels);
-                texture.Apply(true, true);
-                netMaterial = Palette.NewVoile(Color.white);
-                netMaterial.name = "Filet";
-                netMaterial.mainTexture = texture;
+                return;
             }
 
-            var mesh = new Mesh { name = "Panneau de filet" };
-            float half = width * 0.5f;
-            mesh.vertices = new[] { new Vector3(-half, 0f, 0f), new Vector3(half, 0f, 0f), new Vector3(half, height, 0f), new Vector3(-half, height, 0f) };
-            float u0 = (parent.localPosition.x - half) / NetCell;
-            float u1 = (parent.localPosition.x + half) / NetCell;
-            float v1 = height / NetCell;
-            mesh.uv = new[] { new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, v1), new Vector2(u0, v1) };
-            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3 };
-            mesh.RecalculateNormals();
+            const int columns = 96;
+            const int rows = 14;
+            float halfWidth = court.NetHalfWidth;
+            var vertices = new Vector3[(columns + 1) * (rows + 1)];
+            var uvs = new Vector2[vertices.Length];
+            var shapes = new Vector2[vertices.Length];
+            for (int c = 0; c <= columns; c++)
+            {
+                float x = Mathf.Lerp(-halfWidth, halfWidth, c / (float)columns);
+                float top = court.NetHeightAt(x);
+                for (int r = 0; r <= rows; r++)
+                {
+                    float y = top * r / rows;
+                    int index = c * (rows + 1) + r;
+                    vertices[index] = new Vector3(x, y, 0f);
+                    uvs[index] = new Vector2(x, y);
+                    shapes[index] = new Vector2(top, halfWidth);
+                }
+            }
+
+            var triangles = new int[columns * rows * 6];
+            int t = 0;
+            for (int c = 0; c < columns; c++)
+            {
+                for (int r = 0; r < rows; r++)
+                {
+                    int a = c * (rows + 1) + r;
+                    int b = a + rows + 1;
+                    triangles[t++] = a;
+                    triangles[t++] = a + 1;
+                    triangles[t++] = b;
+                    triangles[t++] = b;
+                    triangles[t++] = a + 1;
+                    triangles[t++] = b + 1;
+                }
+            }
+
+            var mesh = new Mesh { name = "Filet", vertices = vertices, uv = uvs, uv2 = shapes, triangles = triangles };
             mesh.RecalculateBounds();
+            Bounds bounds = mesh.bounds;
+            bounds.Expand(new Vector3(0f, 0f, 0.4f));
+            mesh.bounds = bounds;
 
             var holder = new GameObject("Maille");
             holder.transform.SetParent(parent, false);
             holder.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = holder.AddComponent<MeshRenderer>();
-            Palette.AsVeil(renderer, netMaterial);
-            return holder.transform;
+            renderer.sharedMaterial = new Material(shader) { name = "Filet" };
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
         }
 
         static void Line(CourtVisual visual, string name, float x, float z, float width, float length)

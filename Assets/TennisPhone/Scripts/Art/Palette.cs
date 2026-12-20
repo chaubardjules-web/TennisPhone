@@ -171,6 +171,7 @@ namespace TennisPhone
             LuminousCache.Clear();
             VeilCache.Clear();
             ground = null;
+            grassShell = null;
         }
 
         /// <summary>Recette « Mat » : matériau éclairé, sans reflet. Partagé par couleur.</summary>
@@ -284,6 +285,32 @@ namespace TennisPhone
                 }
 
                 return ground;
+            }
+        }
+
+        static Material grassShell;
+
+        /// <summary>Brins d'herbe en relief, posés en couches au-dessus du gazon du soir. Null si le shader manque.</summary>
+        public static Material GrassShell
+        {
+            get
+            {
+                if (grassShell == null)
+                {
+                    Shader shader = Shader.Find("TennisPhone/GrassShell");
+                    if (shader == null)
+                    {
+                        return null;
+                    }
+
+                    grassShell = new Material(shader) { name = "Brins d'herbe" };
+                    grassShell.SetColor("_ColorA", Court);
+                    grassShell.SetColor("_ColorB", CourtStripe);
+                    grassShell.SetTexture("_Grain", Textures.Grain);
+                    grassShell.SetTexture("_Blades", Textures.Blades);
+                }
+
+                return grassShell;
             }
         }
 

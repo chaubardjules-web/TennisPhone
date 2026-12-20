@@ -11,6 +11,7 @@ Shader "TennisPhone/Sprite"
         _Cutoff ("Seuil de decoupe", Range(0, 1)) = 0.4
         _Turn ("Part tournee vers la camera", Range(0, 1)) = 0.7
         _Saturation ("Vivacite des couleurs", Range(0, 1.5)) = 1
+        _Wind ("Balancement dans le vent (m par metre de hauteur)", Range(0, 0.1)) = 0
     }
 
     SubShader
@@ -48,6 +49,7 @@ Shader "TennisPhone/Sprite"
             fixed _Cutoff;
             fixed _Turn;
             fixed _Saturation;
+            float _Wind;
 
             v2f vert(appdata v)
             {
@@ -60,7 +62,9 @@ Shader "TennisPhone/Sprite"
                 facing.y = 0.0;
                 facing = normalize(lerp(normalize(facing + float3(0.0, 0.0, 1e-5)), toCamera, _Turn));
                 float3 right = normalize(cross(facing, float3(0.0, 1.0, 0.0)));
-                float3 world = foot + right * v.corner.x + float3(0.0, v.corner.y, 0.0);
+                // Le vent : le haut de la silhouette (un arbre) se balance, son pied ne bouge pas.
+                float gust = sin(_Time.y * 0.7 + foot.x * 0.21 + foot.z * 0.17) * 0.65 + sin(_Time.y * 1.9 + foot.x * 0.53) * 0.35;
+                float3 world = foot + right * (v.corner.x + gust * _Wind * v.corner.y) + float3(0.0, v.corner.y, 0.0);
                 o.pos = mul(UNITY_MATRIX_VP, float4(world, 1.0));
                 o.uv = v.uv;
                 o.color = v.color * _Tint;
