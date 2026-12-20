@@ -11,11 +11,14 @@ namespace TennisPhone
     {
         /// <summary>
         /// Adresses IPv4 utilisables par un téléphone du même réseau.
-        /// Dans l'ordre : le partage de connexion d'un iPhone (172.20.10.x), le Wi-Fi, les autres
-        /// interfaces qui ont une passerelle, puis le reste.
+        /// Dans l'ordre : le Wi-Fi créé par le PC lui-même (« Point d'accès sans fil mobile » de
+        /// Windows, 192.168.137.x), le partage de connexion d'un iPhone (172.20.10.x), le Wi-Fi, les
+        /// autres interfaces qui ont une passerelle, puis le reste. Les deux premiers sont des
+        /// réseaux où les appareils peuvent se parler, ce qu'un Wi-Fi partagé interdit souvent.
         /// </summary>
         public static List<string> GetLanIPv4()
         {
+            var ownAccessPoint = new List<string>();
             var hotspot = new List<string>();
             var wifi = new List<string>();
             var withGateway = new List<string>();
@@ -56,7 +59,13 @@ namespace TennisPhone
                     }
 
                     List<string> target = withoutGateway;
-                    if (address.StartsWith("172.20.10."))
+                    if (address.StartsWith("192.168.137."))
+                    {
+                        // Le PC sert de point d'accès : il n'a pas de passerelle sur ce réseau,
+                        // mais c'est bien là que sont les téléphones.
+                        target = ownAccessPoint;
+                    }
+                    else if (address.StartsWith("172.20.10."))
                     {
                         target = hotspot;
                     }
@@ -72,10 +81,11 @@ namespace TennisPhone
                 }
             }
 
-            hotspot.AddRange(wifi);
-            hotspot.AddRange(withGateway);
-            hotspot.AddRange(withoutGateway);
-            return hotspot;
+            ownAccessPoint.AddRange(hotspot);
+            ownAccessPoint.AddRange(wifi);
+            ownAccessPoint.AddRange(withGateway);
+            ownAccessPoint.AddRange(withoutGateway);
+            return ownAccessPoint;
         }
     }
 }
