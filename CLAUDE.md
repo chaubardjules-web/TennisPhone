@@ -41,17 +41,17 @@ Demande du joueur pour une démonstration au bureau (Deloitte Digital) : un seul
 - **1 joueur** : simple contre l'ordinateur. **2 joueurs** : duel, écran scindé en deux. **4 joueurs** : double, écran scindé (une moitié par équipe). Une place sans téléphone est jouée par l'ordinateur.
 - **Un téléphone par joueur**. Tout se commande depuis le téléphone (mode, lancer la partie, pause, niveau, main, rejouer, accueil) : personne n'a besoin du clavier.
 - **Écran** : pendant le jeu, le score et rien d'autre, sauf la vitesse d'une frappe et les annonces balle morte (jeu, set, faute). Les consignes sont sur le téléphone.
-- **Public** : bandeaux et pancartes « Deloitte Digital », exclamations sur les gros points, plan de coupe sur la tribune après un jeu gagné. Tout se passe d'un geste ou d'un bouton.
+- **Public** : bandeaux et pancartes aux logos Deloitte Digital et Pierre Fabre (fichiers fournis par le joueur), exclamations sur les gros points, plan de coupe sur la tribune après un jeu gagné. Tout se passe d'un geste ou d'un bouton.
 - **Déplacement par webcam** : retiré du match (une webcam ne suit pas plusieurs joueurs devant une télé). Le code reste dans le projet (`WebcamTracker`, `BodyTracker`, `WebcamHud`), plus rien ne l'allume.
 - Aucune comparaison avec d'autres jeux : le style, le stade et les personnages sont originaux.
 
-## État du projet (2026-12-19)
+## État du projet (2026-12-20)
 
 Le jeu complet se joue dans `Assets/TennisPhone/Scenes/Court.unity`, ou avec l'exécutable `Build/DigitalOpen/DigitalOpen.exe`. Son nom à l'écran : « Digital Open ».
 
 ### Déroulé d'une partie
 
-- **Accueil** (`GameScreen.Menu`) : trois cartes (1, 2, 4 joueurs), les quatre places, le niveau de l'ordinateur, le bouton « Jouer », et deux codes QR : le grand ouvre la manette, le petit (« 1re fois ? ») prépare un téléphone qui n'a jamais joué. Un match de démonstration tourne derrière.
+- **Accueil** (`GameScreen.Menu`) : un lobby. Les joueurs sont dans la scène, au centre ; en bas à gauche le nombre de joueurs (1, 2, 4), la longueur du match et le niveau de l'ordinateur ; en bas à droite « Jouer » ; en haut à droite « Inviter » (touche `Q`, clic, ou bouton d'un téléphone), qui ouvre le panneau des deux codes QR : le grand ouvre la manette, le petit (« 1re fois ? ») prépare un téléphone qui n'a jamais joué. Les codes ne sont pas affichés tant qu'on ne les demande pas. Un match de démonstration tourne derrière, une musique joue.
 - **Match** (`GameScreen.Match`) : un set, premier à 1, 2, 3 ou 6 jeux. Ce nombre se choisit à l'accueil (pastille « 3 JEUX GAGNANTS », touche `J`, ou bouton du téléphone) ; il est gardé d'un lancement à l'autre (`RallyController.GamesToWin`, valeur de départ `gamesToWinSet`). Service à tour de rôle ; en double, chaque joueur sert un jeu sur quatre.
 - **Résultats** (`GameScreen.Results`) : vainqueur, score, points, aces, coups gagnants, fautes, frappe la plus rapide, plus long échange ; « Rejouer » ou « Accueil ».
 
@@ -96,37 +96,43 @@ La charte est dans `ART_DIRECTION.md` ; sa section 9 bis dit ce qui a été rete
 - Couleurs et matériaux partagés : `Scripts/Art/Palette.cs`. Lumière et brume : `Atmosphere.cs`. Décor : `Court/DecorBuilder.cs`. Panneaux à texte : `Court/SignBuilder.cs`. Personnages : `Player/CharacterModel.cs`. Effets de frappe : `Game/HitEffects.cs`. HUD : `UI/HudSkin.cs` et `DebugUI/RallyHud.cs`.
 - **Public** (`Court/CrowdMesh.cs`) : les spectateurs d'une tribune sont fusionnés en quelques maillages colorés par sommet (shader `Resources/Shaders/VertexColor`). Chaque groupe saute d'un bloc ; un second maillage, montré seulement sur les gros points, porte les bras levés et les bouches ouvertes.
 - **Plan sur le public** : après un jeu gagné, la caméra montre la tribune de droite (celle que le soleil éclaire) pendant le reste de la pause, avec confettis. En écran scindé, chaque moitié regarde son bout du court. Un swing ou le bouton du téléphone le passe.
-- Sons : tous les sons d'un match sont des enregistrements produits avec ElevenLabs, dans `Resources/Audio/*.mp3` : frappes (plate ×2, liftée, slicée), rebond, filet, geste dans le vide, lancer, deux applaudissements, jingles (point gagné ou perdu, jeu gagné ou perdu, set gagné) et la voix de l'arbitre (« Faute ! », « Jeu ! »). `SoundPlayer.Recorded` les charge, retire le silence du début et les met au même niveau ; si un fichier manque, le son fabriqué par le code (`Audio/SoundSynth.cs`) le remplace. Le joueur ne veut plus de sons de synthèse.
-- Police du HUD : celle d'Unity par défaut. Si des fichiers `Baloo2-Medium`, `Baloo2-SemiBold` et `Baloo2-ExtraBold` sont posés dans `Assets/TennisPhone/Resources/Fonts/`, ils sont utilisés.
-- Aucun personnage, décor, logo ou interface d'un jeu existant : les personnages et le stade sont des dessins originaux. « Deloitte Digital » est écrit en texte, sans logo.
+- Sons : tous des enregistrements produits avec ElevenLabs, dans `Resources/Audio/*.mp3` (85 fichiers, préparés par `Design/sons/fabrique_sons.py` à partir de `Design/sons/source/`) : plusieurs prises de chaque bruit (frappe plate ×4, liftée ×3, slicée ×3, service ×3, rebond ×4, filet ×2, bande ×2, geste dans le vide ×2, lancer ×2), jingles, public (applaudissements ×2, ovation ×3, « oh » ×2, « ah » ×2, murmure en boucle), trois musiques (accueil, victoire, défaite) et 48 phrases d'arbitre. `SoundPlayer` tire une prise au hasard, jamais deux fois la même de suite ; si un fichier manque, le son fabriqué par le code (`Audio/SoundSynth.cs`) le remplace. Le joueur ne veut plus de sons de synthèse.
+- Arbitre (`SoundPlayer`, voix française d'ElevenLabs) : « Prêts ? Jouez ! » au début, « Faute ! », « Double faute », le score après chaque point, service d'abord (« Trente, quinze », « Quinze à », « Égalité », « Avantage service »), « Balle de match », « Jeu » suivi du score en jeux (« Deux jeux à un », « Un jeu partout »), « Jeu, set et match ». Les phrases s'enchaînent sans se couper ; le public baisse d'un ton pendant qu'il parle. `SoundPlayer.ScoreCall` et `GamesCall` donnent la phrase d'un score (testés).
+- Police du HUD : Franklin Gothic (Heavy, Demi, Medium), lue dans Windows au lancement, à défaut Bahnschrift puis la police d'Unity. Si des fichiers `Baloo2-Medium`, `Baloo2-SemiBold` et `Baloo2-ExtraBold` sont posés dans `Assets/TennisPhone/Resources/Fonts/`, ils passent devant.
+- Aucun personnage, décor, logo ou interface d'un jeu existant : les personnages et le stade sont des dessins originaux. Les logos Deloitte Digital et Pierre Fabre viennent des fichiers donnés par le joueur (`Design/logos/`, préparés par `fabrique_logos.py`) : sur les bandeaux, les pancartes et l'accueil (`Court/SignBuilder.cs`, shader `TennisPhone/Logo`). Usage : démonstration interne ; ce sont des marques déposées, à revoir avant toute diffusion.
 
 ### Stade de nuit, personnages, sons (2026-12-19, soir)
 
 Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` et `B_stylise_stade.png`). Tout ce qui suit vise ces images ; avant de montrer une capture, la comparer à l'image validée, côte à côte (le joueur l'a demandé expressément).
 
 - **Stade** (`DecorBuilder.BuildNight`, ambiance `Soir`) : tribunes en bois sur les quatre côtés, mur de toile verte et rambarde au pied, escaliers, mur de fond, guirlandes d'ampoules, deux tentes blanches, rideau d'arbres, ciel de crépuscule, quatre mâts de projecteurs. Au bord du court (`BuildCourtside`) : chaise d'arbitre avec un arbitre, deux bancs avec sacs et glacières, huit juges de ligne. Si les images du public manquent, l'ancien décor en formes simples prend le relais.
-- **Public** : une silhouette par place (environ 4 800), tirée de deux images de 20 personnes, assises et bras levés (`Resources/Textures/public_assis.png`, `public_debout.png`). Les silhouettes sont fusionnées en maillages (`Court/SpriteMesh.cs`) et pivotent vers la caméra de chaque vue (shader `TennisPhone/Sprite`). Sur un gros point, le maillage « bras levés » remplace le maillage « assis ».
+- **Public** : une silhouette par place (environ 4 800), tirée de deux images de 20 personnes, assises et bras levés, réunies dans `Resources/Textures/public.png`. Chaque spectateur est animé par le shader `TennisPhone/Crowd` selon son tempérament (rythme, seuil d'enthousiasme) : il se balance sur sa place, se lève quand le stade s'exclame, saute et lève les bras à sa cadence, puis se rassoit ; un ombrage en demi-cylindre lui donne du volume. `DecorAnimator` règle la part du public debout (`_CrowdCheer`) et la vigueur des sauts (`_CrowdBounce`), et fait crépiter des éclairs d'appareils photo. Ce sont toujours des silhouettes plates, pas des corps en 3D.
 - **Images générées** : public, arbres et ciel viennent d'un générateur d'images (Canva), préparées par `Design/textures/fabrique_textures.py` (découpe des spectateurs, fond rendu transparent, ciel ramené au bleu nuit). Les planches d'origine sont dans `Design/textures/source/`.
 - **Matières** : gazon rayé dans le sens du court (`TennisPhone/Ground`), bois et toile posés dans le repère du monde (`TennisPhone/WorldTex`), halos des ampoules et des lampes (`TennisPhone/Glow`). Dessins fabriqués au lancement : `Art/Textures.cs`.
 - **Finition de l'image** (`Art/NightGrade.cs`, sur chaque caméra) : éclat autour des lumières, coins assombris, étalonnage, lissage des bords. L'anticrénelage de la carte graphique est coupé le soir (trop cher sur la puce intégrée du PC, une Intel Iris Xe).
 - **Caméras du soir** : derrière le joueur et basses, comme sur l'image validée (`EveningCameraPosition`, `DuelCameraPosition`, `SplitCameraPosition`). La caméra recule quand le joueur recule derrière sa ligne de fond. La vitesse de frappe s'affiche dans le coin, en bas à droite.
-- **Fluidité** : seuls les joueurs et le mobilier du court portent une ombre ; la lumière d'appoint est calculée par sommet. Essai automatique de l'exécutable : 59, 58 et 60 images par seconde (simple, duel, double) en 1080p.
+- **Fluidité** : seuls les joueurs et le mobilier du court portent une ombre ; la lumière d'appoint est calculée par sommet. L'image est plafonnée à 1080p ; si le rythme passe sous 51 images par seconde pendant cinq secondes, le jeu rend en 900 puis 720 lignes (`Launch.FrameGuard`). L'essai automatique mesure le rythme sans la limite de l'écran (voir « Ce qui a été vérifié »).
 - **Personnage** : la planche validée a donné une forme 3D par un service d'image vers 3D (démonstration en ligne de Hunyuan3D-2mv, forme seule). `Design/modele/fabrique.py` fait le reste : allègement, alignement des dessins, couleurs projetées (face, dos, et une carte de la tête déroulée où face, profil et dos sont fondus), squelette de 13 os, poids, export dans `Resources/Models/leo_*`. `Player/CharacterMesh.cs` le charge ; `CharacterModel.BuildFromModel` l'anime. Shader `TennisPhone/Character` : les tissus blancs (polo, bandeau, chaussettes, chaussures) prennent la couleur de l'équipe.
 - **Cinq joueurs** (`SkinLibrary`) : le même personnage en cinq carnations, chevelures et shorts (`Design/modele/variantes.py` écrit `leo_couleurs_b` à `_e`), de tailles et de carrures différentes. Pas de visage animé : les émotions passent par le corps. La licence de Hunyuan3D exclut l'Union européenne : convenable pour une démonstration interne, à refaire avec un outil sous licence claire avant toute diffusion.
 - **Raquette** : quand un geste touche la balle, la raquette est posée sur la balle à l'instant de la frappe (`MatchVisuals.PoseRacket`), puis accompagne. Le joueur prépare son geste, fait une fente si la balle est hors de portée (`MaxLunge`) et saute pour une balle haute (`MaxJump`). Écart mesuré entre le tamis et la balle : 1 cm en moyenne.
 - **Filet** : maille fine (dessin de 4,5 cm répété), bande blanche qui suit la pente du filet, poteaux sombres (`CourtBuilder.NetMesh`).
-- **Après un jeu** : la pause dure 5,2 s (gros plan sur le joueur, puis la tribune) ; un vrai joueur la passe d'un geste, pas la démonstration.
+- **Après un jeu** : la pause dure 5,2 s (plan en pied sur le joueur qui fête le jeu, puis plan large qui longe la tribune debout) ; un vrai joueur la passe d'un geste, pas la démonstration. Un jeu sur deux se fête poing serré plutôt qu'en sautant.
+- **Temps fort** : après un ace ou un coup gagnant au bout d'un échange d'au moins cinq frappes, au plus une fois tous les cinq points : ralenti bref (`BigPointSlowdown`), caméra basse sur le vainqueur, poing serré, visage décidé (`MatchVisuals.UpdateBigPoint`).
+- **Visages** : le shader `TennisPhone/Character` déplace sourcils, yeux et bouche dans l'image de la tête (lecture décalée autour de repères relevés dans la carte de la tête), ferme les paupières et ouvre la bouche sur les dents. `CharacterModel.UpdateExpression` règle le tout selon l'humeur (neutre, concentré, effort, joie, déception) et fait cligner les yeux. La tête reste grossière en très gros plan : les plans ne s'en approchent pas.
+- **Gazon** (`Resources/Shaders/Grass.cginc`, `Ground`, `GrassShell`) : dix couches de brins au-dessus du sol (herbe en relief qui ondule au vent), plages de teintes, usure derrière les lignes de fond, lignes peintes sur l'herbe, ombre du filet calculée.
+- **Filet** (shader `TennisPhone/Net`) : un seul maillage qui suit sa courbe ; maille dessinée par le calcul, nette de près et fondue de loin, bande blanche, lisières, sangle ; il ondule au vent et encaisse la balle (`_NetHit`).
+- **Vie du décor** : drapeaux qui claquent en haut des tribunes (shader `TennisPhone/Flag`), cimes des arbres qui se balancent, éclairs d'appareils photo de loin en loin.
 
 ### Touches
 
-- **Accueil** : `1`, `2`, `4` ou flèches : nombre de joueurs. `J` : nombre de jeux gagnants (1, 2, 3, 6). `D` : niveau de l'ordinateur. `A` : adresse réseau suivante (si le PC en a plusieurs). `Entrée` ou `Espace` : jouer. `Échap` maintenu une seconde : quitter le jeu (exécutable seulement).
+- **Accueil** : `1`, `2`, `4` ou flèches : nombre de joueurs. `J` : nombre de jeux gagnants (1, 2, 3, 6). `D` : niveau de l'ordinateur. `Q` (ou `I`) : montrer ou ranger les codes QR. `A` : adresse réseau suivante (si le PC en a plusieurs). `Entrée` ou `Espace` : jouer. `Échap` maintenu une seconde : quitter le jeu (exécutable seulement).
 - **Match** (le clavier et la souris jouent la place 1) : clic gauche : coup droit. Clic droit : revers. Flèche haut : lancer la balle de service (ou lift si maintenue pendant un clic). Flèche bas maintenue : slice. `R` : recentrer la raquette. `D` : niveau de l'ordinateur. `T` : démonstration (le jeu joue à la place des joueurs, toutes les places sont prises). `P` : pause. `Échap` : pause, puis accueil. `Entrée` : passer l'annonce en cours.
 - **Résultats** : `Entrée` : rejouer. `Échap` ou `M` : accueil.
 
 ### Téléphones
 
 - La page manette (`Resources/controller.html`) demande un prénom, puis prend une place. Elle garde un identifiant dans le téléphone : s'il se reconnecte, il retrouve sa place.
-- Téléphone vers jeu : `j,<identifiant>`, `h,<navigateur>`, `m,…` (capteurs), `p,` et `s,` (horloge), `b,<action>`. Actions : `name:<prénom>`, `skin:<rang>`, `mode1`, `mode2`, `mode4`, `games` (longueur du match, à l'accueil), `start`, `toss`, `recenter`, `hand`, `pause`, `level`, `skip`, `restart`, `menu`.
+- Téléphone vers jeu : `j,<identifiant>`, `h,<navigateur>`, `m,…` (capteurs), `p,` et `s,` (horloge), `b,<action>`. Actions : `name:<prénom>`, `skin:<rang>`, `mode1`, `mode2`, `mode4`, `games` (longueur du match, à l'accueil), `qr` (montrer les codes QR sur la télé, bouton « Inviter »), `start`, `toss`, `recenter`, `hand`, `pause`, `level`, `skip`, `restart`, `menu`.
 - Jeu vers téléphone : `a,<place>` (-1 : partie complète), `sk|…` (les personnages), `st|…` (état : écran, nombre de joueurs, place, camp, phase, service, score, noms, main, personnage, jeux gagnants), `o|…` (annonces propres à ce joueur), `v,<ms>` (vibration), `q,…`.
 - Les boutons qui comptent (jouer, rejouer, petits boutons) demandent un appui maintenu, pour ne rien déclencher pendant un swing.
 
@@ -146,7 +152,7 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 
 ### Outils
 
-- 80 tests EditMode dans `Assets/TennisPhone/Tests/EditMode` (détecteur, physique, frappe, IA, score, lancer, moteur de match dans les trois modes, suivi webcam).
+- 85 tests EditMode dans `Assets/TennisPhone/Tests/EditMode` (détecteur, physique, frappe, IA, score, lancer, moteur de match dans les trois modes, suivi webcam, phrases de l'arbitre).
 - Menu `TennisPhone > Simuler des sets (equilibrage)` : tableau des sets simulés, dans la console.
 - Menu `TennisPhone > Simuler les frappes de l'adversaire` : taux de fautes de l'IA par niveau.
 - Menu `TennisPhone > Capture d'ecran du jeu` : image de la fenêtre Game dans `Temp/Captures`.
@@ -163,7 +169,8 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 
 - Jouer avec de vrais joueurs et ajuster la difficulté (`GameplayConfig` : niveaux de l'ordinateur, `timingWindow`, `fastBallWindowFactor`).
 - Vérifier les revers liftés et slicés : aucune mesure réelle, le réglage est le miroir du coup droit.
-- Écouter les sons en jeu et régler leurs volumes (`SoundPlayer`) : les 17 enregistrements sont chargés, mais personne ne les a encore écoutés dans le jeu.
-- Personnages : cinq variantes du même homme ; pas de joueuse, pas de visage animé. Une joueuse demande une nouvelle planche et une nouvelle forme 3D.
-- Annonces de l'arbitre : seulement « Faute ! » et « Jeu ! » (crédits ElevenLabs presque épuisés : 11 restants sur le compte).
+- Écouter les sons en jeu et régler leurs volumes (`SoundPlayer`) : les 85 enregistrements sont chargés et leurs niveaux mesurés, mais personne ne les a encore écoutés dans le jeu ; les phrases de l'arbitre n'ont pas été réécoutées une à une.
+- Personnages : cinq variantes du même homme ; pas de joueuse. La tête est grossière de près (texture d'environ 200 points de large, facettes) : un vrai modèle, avec un visage articulé, demande un outil de modélisation de personnages (aucun connecteur disponible ne le fait) ou un modèle fourni par le joueur.
+- Public : toujours des silhouettes plates animées, pas des corps en 3D.
+- Manette (`Resources/controller.html`, refaite le 2026-12-20) : essayée dans Chrome avec un faux jeu, pas sur un vrai iPhone.
 - Match en plusieurs sets, choix de l'ambiance (jour ou soir) depuis l'accueil.

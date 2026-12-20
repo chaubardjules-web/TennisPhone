@@ -803,3 +803,19 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 - **Personnages** : cinq variantes du même joueur ; le polo prend la couleur de l'équipe.
 - **Sons** : des enregistrements réalistes pour tout (frappes, rebond, filet, public, jingles, voix de l'arbitre). Plus de sons de synthèse.
 - Reste par rapport à l'image validée : la tribune n'a pas de structure apparente (poteaux, garde-corps d'escalier), les arbres sont un rideau continu et non de grands arbres isolés, l'ombre des joueurs n'a qu'une direction.
+
+## 9 quater. Finition du 2026-12-20
+
+Demande du joueur : un jeu qui ait l'air fini, jugé sévèrement par rapport aux jeux qui font référence en graphisme (pas aux autres jeux de tennis), sans rien en copier.
+
+- **Accueil** : un lobby. Les joueurs au centre de la scène ; les réglages regroupés en bas à gauche, « Jouer » seul élément vif en bas à droite, « Inviter » en haut à droite. Les codes QR ne s'affichent que sur demande, dans un panneau au centre. Peu de texte.
+- **Typographie** : Franklin Gothic (Heavy pour les titres et les chiffres), lue dans Windows.
+- **Logos** : Deloitte Digital (blanc, point vert, sur noir) et Pierre Fabre (blanc sur bleu `#004D9C`), à partir des fichiers du joueur. Un bandeau sur deux, en quinconce.
+- **Gazon** : herbe en relief (couches de brins), teintes inégales, usure derrière les lignes de fond, vagues de vent, lignes peintes sur l'herbe, ombre du filet.
+- **Filet** : maille nette de près, voile sombre de loin, bande blanche épaisse, sangle, lisières ; il ondule et réagit à la balle.
+- **Public** : chaque spectateur bouge à son rythme ; ombrage en volume ; éclairs d'appareils photo. Reste en silhouettes plates.
+- **Vie** : drapeaux aux couleurs des camps, arbres dans le vent.
+- **Joueurs** : visage animé (sourcils, yeux, bouche) ; célébration en pied après un jeu ; « temps fort » au ralenti, poing serré, sur les très beaux points, rarement.
+- **Manette** : deux outils seulement pendant le match, plus de bloc vide, annonce du point, réglages regroupés.
+
+Ce qui reste en deçà : la tête des joueurs en très gros plan (modèle et texture grossiers), le public sans vrai volume, l'éclairage sans ombres portées du décor.

@@ -131,53 +131,72 @@ namespace TennisPhone
             return visual;
         }
 
-        /// <summary>Nombre de couches de brins d'herbe, et hauteur des plus hauts brins, en mètres.</summary>
-        const int GrassLayers = 10;
+        /// <summary>Nombre de couches de brins d'herbe, hauteur des plus hauts brins et côté d'une dalle, en mètres.</summary>
+        const int GrassLayers = 6;
         const float GrassHeight = 0.036f;
+        const float GrassTile = 4f;
 
         /// <summary>
         /// Brins d'herbe en relief sur tout le sol du stade : des couches fines empilées, chacune ne
-        /// gardant que les brins assez hauts (shader « TennisPhone/GrassShell »).
+        /// gardant que les brins assez hauts (shader « TennisPhone/GrassShell »). Le sol est découpé
+        /// en dalles : seules celles qui sont près de la caméra sont dessinées.
         /// </summary>
         static void BuildGrass(Transform root, float halfX, float halfZ)
         {
+            // La couleur du gazon est calculée une fois pour tout le sol.
+            Palette.BakeGrass(new Rect(-halfX, -halfZ, halfX * 2f, halfZ * 2f));
             Material material = Palette.GrassShell;
             if (material == null)
             {
                 return;
             }
 
-            var vertices = new Vector3[GrassLayers * 4];
-            var normals = new Vector3[GrassLayers * 4];
-            var uvs = new Vector2[GrassLayers * 4];
-            var triangles = new int[GrassLayers * 6];
-            for (int i = 0; i < GrassLayers; i++)
+            int across = Mathf.CeilToInt(halfX * 2f / GrassTile);
+            int along = Mathf.CeilToInt(halfZ * 2f / GrassTile);
+            float tileX = halfX * 2f / across;
+            float tileZ = halfZ * 2f / along;
+            int quads = across * along * GrassLayers;
+            var vertices = new Vector3[quads * 4];
+            var uvs = new Vector2[quads * 4];
+            var centres = new Vector2[quads * 4];
+            var triangles = new int[quads * 6];
+            int quad = 0;
+
+            // Les couches du haut d'abord : elles cachent une partie de celles du dessous.
+            for (int layer = GrassLayers; layer >= 1; layer--)
             {
-                // Les couches du haut d'abord : elles cachent une partie de celles du dessous.
-                int layer = GrassLayers - i;
                 float level = layer / (float)GrassLayers;
                 float y = 0.003f + GrassHeight * level;
-                int v = i * 4;
-                vertices[v] = new Vector3(-halfX, y, -halfZ);
-                vertices[v + 1] = new Vector3(-halfX, y, halfZ);
-                vertices[v + 2] = new Vector3(halfX, y, halfZ);
-                vertices[v + 3] = new Vector3(halfX, y, -halfZ);
-                for (int k = 0; k < 4; k++)
+                for (int ix = 0; ix < across; ix++)
                 {
-                    normals[v + k] = Vector3.up;
-                    uvs[v + k] = new Vector2(level, 0f);
-                }
+                    for (int iz = 0; iz < along; iz++)
+                    {
+                        float x0 = -halfX + ix * tileX;
+                        float z0 = -halfZ + iz * tileZ;
+                        int v = quad * 4;
+                        vertices[v] = new Vector3(x0, y, z0);
+                        vertices[v + 1] = new Vector3(x0, y, z0 + tileZ);
+                        vertices[v + 2] = new Vector3(x0 + tileX, y, z0 + tileZ);
+                        vertices[v + 3] = new Vector3(x0 + tileX, y, z0);
+                        for (int k = 0; k < 4; k++)
+                        {
+                            uvs[v + k] = new Vector2(level, 0f);
+                            centres[v + k] = new Vector2(x0 + tileX * 0.5f, z0 + tileZ * 0.5f);
+                        }
 
-                int t = i * 6;
-                triangles[t] = v;
-                triangles[t + 1] = v + 1;
-                triangles[t + 2] = v + 2;
-                triangles[t + 3] = v;
-                triangles[t + 4] = v + 2;
-                triangles[t + 5] = v + 3;
+                        int t = quad * 6;
+                        triangles[t] = v;
+                        triangles[t + 1] = v + 1;
+                        triangles[t + 2] = v + 2;
+                        triangles[t + 3] = v;
+                        triangles[t + 4] = v + 2;
+                        triangles[t + 5] = v + 3;
+                        quad++;
+                    }
+                }
             }
 
-            var mesh = new Mesh { name = "Brins d'herbe", vertices = vertices, normals = normals, uv = uvs, triangles = triangles };
+            var mesh = new Mesh { name = "Brins d'herbe", vertices = vertices, uv = uvs, uv2 = centres, triangles = triangles };
             mesh.RecalculateBounds();
             var holder = new GameObject("Brins d'herbe");
             holder.transform.SetParent(root, false);

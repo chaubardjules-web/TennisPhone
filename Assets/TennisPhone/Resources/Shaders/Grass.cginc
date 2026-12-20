@@ -37,8 +37,9 @@ float GrassWind(float2 p)
     return sin(dot(p, float2(0.42, 0.21)) + t * 0.9) * 0.6 + sin(dot(p, float2(-0.23, 0.61)) * 1.7 + t * 1.5) * 0.4;
 }
 
-// Couleur du gazon en ce point du sol ; « wear » reçoit son usure.
-fixed3 GrassColor(float2 p, out float wear)
+// Couleur du gazon en ce point du sol, sans le vent : bandes de tonte, plages de teintes, usure.
+// Calculée une seule fois, dans la carte du gazon (shader « Hidden/TennisPhone/GrassBake »).
+fixed3 GrassPaint(float2 p, out float wear)
 {
     fixed3 large = tex2D(_Grain, p * _Coarse).rgb;
     fixed3 patch = tex2D(_Grain, p * _Coarse * 0.31 + 0.37).rgb;
@@ -55,10 +56,21 @@ fixed3 GrassColor(float2 p, out float wear)
     // Usure : l'herbe couchée et sèche tire sur la paille.
     wear = GrassWear(p, large);
     c = lerp(c, fixed3(0.56, 0.5, 0.27) * (0.8 + 0.4 * fine.r), wear * 0.8);
-
-    // Le vent couche l'herbe par vagues : elle renvoie un peu plus de lumière.
-    c *= 1.0 + 0.055 * GrassWind(p) * (1.0 - wear);
     return c;
+}
+
+// Carte du gazon : couleur (rgb) et usure (a) de tout le sol du stade.
+// _GrassMapRect : x et z du coin du sol couvert, puis sa largeur et sa longueur.
+sampler2D _GrassMap;
+float4 _GrassMapRect;
+
+// Couleur du gazon en ce point du sol ; « wear » reçoit son usure. Le vent couche l'herbe par
+// vagues : elle renvoie alors un peu plus de lumière.
+fixed3 GrassColor(float2 p, out float wear)
+{
+    fixed4 paint = tex2D(_GrassMap, (p - _GrassMapRect.xy) / _GrassMapRect.zw);
+    wear = paint.a;
+    return paint.rgb * (1.0 + 0.055 * GrassWind(p) * (1.0 - wear));
 }
 
 // Part d'une bande de demi-largeur « halfSize » couverte à la distance « d » de son axe, lissée sur « aa ».

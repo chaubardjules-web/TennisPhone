@@ -289,6 +289,45 @@ namespace TennisPhone
         }
 
         static Material grassShell;
+        static RenderTexture grassMap;
+
+        /// <summary>
+        /// Calcule la carte du gazon du soir (couleur et usure de tout le sol) et la donne aux
+        /// shaders du sol et des brins. À appeler une fois le court construit.
+        /// </summary>
+        /// <param name="area">Sol couvert : x et z du coin, largeur, longueur.</param>
+        public static void BakeGrass(Rect area)
+        {
+            Shader shader = Shader.Find("Hidden/TennisPhone/GrassBake");
+            if (shader == null)
+            {
+                return;
+            }
+
+            if (grassMap == null)
+            {
+                grassMap = new RenderTexture(1024, 2048, 0, RenderTextureFormat.ARGB32)
+                {
+                    name = "Carte du gazon",
+                    useMipMap = true,
+                    autoGenerateMips = true,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Trilinear,
+                    anisoLevel = 8,
+                };
+            }
+
+            var bake = new Material(shader);
+            bake.SetColor("_ColorA", Court);
+            bake.SetColor("_ColorB", CourtStripe);
+            bake.SetTexture("_Grain", Textures.Grain);
+            bake.SetVector("_BakeRect", new Vector4(area.x, area.y, area.width, area.height));
+            Graphics.Blit(null, grassMap, bake);
+            Object.Destroy(bake);
+            Shader.SetGlobalTexture("_GrassMap", grassMap);
+            Shader.SetGlobalVector("_GrassMapRect", new Vector4(area.x, area.y, area.width, area.height));
+        }
+
 
         /// <summary>Brins d'herbe en relief, posés en couches au-dessus du gazon du soir. Null si le shader manque.</summary>
         public static Material GrassShell
@@ -304,9 +343,6 @@ namespace TennisPhone
                     }
 
                     grassShell = new Material(shader) { name = "Brins d'herbe" };
-                    grassShell.SetColor("_ColorA", Court);
-                    grassShell.SetColor("_ColorB", CourtStripe);
-                    grassShell.SetTexture("_Grain", Textures.Grain);
                     grassShell.SetTexture("_Blades", Textures.Blades);
                 }
 
