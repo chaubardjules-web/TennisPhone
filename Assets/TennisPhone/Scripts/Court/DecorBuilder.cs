@@ -121,9 +121,9 @@ namespace TennisPhone
         static bool BuildNight(DecorVisual decor, Transform root)
         {
             Texture2D seatedImage = Textures.Load("public_assis", false);
-            Texture2D cheeringImage = Textures.Load("public_debout", false);
+            Texture2D crowdImage = Textures.Load("public", false);
             Material seated = Palette.NewSprite(seatedImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
-            Material crowd = Palette.NewCrowd(seatedImage, cheeringImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
+            Material crowd = Palette.NewCrowd(crowdImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
             if (seated == null || crowd == null)
             {
                 return false;
@@ -132,6 +132,7 @@ namespace TennisPhone
             seated.SetFloat("_Saturation", 0.62f);
             crowd.SetFloat("_Saturation", 0.66f);
             crowd.SetFloat("_SeatedPart", SeatedPart);
+            crowd.SetFloat("_CellHeight", 1f / CrowdRows);
 
             decor.LanternMaterials = new Material[0];
             decor.LanternColors = new Color[0];

@@ -104,6 +104,92 @@ namespace TennisPhone
             }
         }
 
+        // ---------------------------------------------------------------- Visage du modèle
+
+        static readonly int FaceAId = Shader.PropertyToID("_FaceA");
+        static readonly int FaceBId = Shader.PropertyToID("_FaceB");
+
+        /// <summary>Durée d'un clignement d'yeux, en secondes.</summary>
+        const float BlinkDuration = 0.16f;
+
+        /// <summary>Humeur imposée à tous les visages, pour les essayer (null : celle du match).</summary>
+        public static Mood? ForcedExpression;
+
+        Material skinMaterial;
+        Vector4 faceA;
+        float squint;
+        float nextBlink;
+        float blinkLeft;
+        float expressionTime;
+
+        /// <summary>
+        /// Visage du modèle : l'humeur règle les sourcils, les yeux et la bouche, que le shader du
+        /// personnage déplace dans l'image ; les yeux clignent de temps en temps.
+        /// </summary>
+        void UpdateExpression(float deltaTime)
+        {
+            if (skinMaterial == null)
+            {
+                return;
+            }
+
+            expressionTime += deltaTime;
+
+            // Sourcils levés, sourcils froncés (négatif : implorants), sourire (négatif : moue), bouche ouverte.
+            Vector4 target;
+            float wantedSquint;
+            switch (ForcedExpression ?? mood)
+            {
+                case Mood.Focus:
+                    target = new Vector4(-0.25f, 0.5f, -0.1f, 0f);
+                    wantedSquint = 0.2f;
+                    break;
+                case Mood.Effort:
+                    target = new Vector4(-0.3f, 1f, -0.35f, 0.5f);
+                    wantedSquint = 0.65f;
+                    break;
+                case Mood.Joy:
+                    // Il crie sa joie : la bouche s'ouvre et se referme un peu, en rythme.
+                    target = new Vector4(0.8f, -0.1f, 1f, 0.6f + 0.3f * Mathf.Sin(expressionTime * 7f));
+                    wantedSquint = 0.3f;
+                    break;
+                case Mood.Sad:
+                    target = new Vector4(0.35f, -1f, -1f, 0f);
+                    wantedSquint = 0.15f;
+                    break;
+                case Mood.Surprise:
+                    target = new Vector4(1f, 0f, 0f, 0.6f);
+                    wantedSquint = 0f;
+                    break;
+                default:
+                    target = new Vector4(0f, 0f, 0.15f, 0f);
+                    wantedSquint = 0f;
+                    break;
+            }
+
+            float blend = 1f - Mathf.Exp(-11f * deltaTime);
+            faceA = Vector4.Lerp(faceA, target, blend);
+            squint = Mathf.Lerp(squint, wantedSquint, blend);
+
+            // Clignement : toutes les deux à cinq secondes, jamais pendant un cri de joie.
+            nextBlink -= deltaTime;
+            if (nextBlink <= 0f)
+            {
+                nextBlink = Random.Range(2.2f, 5f);
+                blinkLeft = (ForcedExpression ?? mood) == Mood.Joy ? 0f : BlinkDuration;
+            }
+
+            float closed = 0f;
+            if (blinkLeft > 0f)
+            {
+                blinkLeft -= deltaTime;
+                closed = Mathf.Sin(Mathf.PI * Mathf.Clamp01(1f - blinkLeft / BlinkDuration));
+            }
+
+            skinMaterial.SetVector(FaceAId, faceA);
+            skinMaterial.SetVector(FaceBId, new Vector4(closed, squint, 0f, 0f));
+        }
+
         /// <summary>Où se trouve la main qui tient la raquette, dans le monde, après la dernière pose.</summary>
         public Vector3 Grip => racketHand.position;
 
@@ -392,6 +478,8 @@ namespace TennisPhone
             var material = new Material(model.MaterialFor(look));
             material.SetColor("_Team", Color.Lerp(Color.white, teamColor, 0.8f));
             renderer.sharedMaterial = material;
+            skinMaterial = material;
+            nextBlink = Random.Range(0.6f, 3f);
             renderer.bones = bones;
             renderer.rootBone = pelvis;
             renderer.quality = SkinQuality.Bone4;
@@ -531,6 +619,7 @@ namespace TennisPhone
         /// <param name="hop">Hauteur d'un saut de joie, en mètres (0 : au sol).</param>
         public void Move(Vector3 position, Vector3 velocity, float deltaTime, float hop = 0f)
         {
+            UpdateExpression(deltaTime);
             hop = Mathf.Max(0f, hop);
             root.position = position + new Vector3(0f, hop, 0f);
             lastDeltaTime = deltaTime;

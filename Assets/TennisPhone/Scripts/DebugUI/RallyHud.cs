@@ -448,6 +448,8 @@ namespace TennisPhone
             HudSkin.Fade(new Rect(0f, 0f, width, 200f), Palette.WithAlpha(Palette.Encre, 0.66f), false);
             HudSkin.Fade(new Rect(0f, ReferenceHeight - 260f, width, 260f), Palette.WithAlpha(Palette.Encre, 0.9f), true);
 
+            // Un fond sombre derrière le titre : les pancartes du stade ne viennent pas s'y mêler.
+            HudSkin.Panel(new Rect(-30f, -30f, 430f, 176f), Palette.WithAlpha(Palette.Encre, 0.78f), 30f);
             HudSkin.Label(new Rect(44f, 22f, 640f, 56f), Title, HudSkin.Text(HudFont.ExtraBold, 50, TextAnchor.MiddleLeft),
                 Palette.Creme);
             DrawBrand(46f, 76f);
@@ -590,9 +592,26 @@ namespace TennisPhone
             HudSkin.Panel(new Rect(left + size - mark + 2f, top + size - mark + 2f, mark - 4f, mark - 4f), color, 1.5f);
         }
 
-        /// <summary>« Deloitte. Digital », avec son point vert, à partir de x.</summary>
+        Texture2D brandLogo;
+        bool brandLoaded;
+
+        /// <summary>Le logo Deloitte Digital, à partir de x ; sans son image, le nom en texte avec son point vert.</summary>
         void DrawBrand(float x, float y)
         {
+            if (!brandLoaded)
+            {
+                brandLoaded = true;
+                brandLogo = Resources.Load<Texture2D>("Textures/logo_deloitte_digital");
+            }
+
+            if (brandLogo != null)
+            {
+                const float logoHeight = 58f;
+                GUI.DrawTexture(new Rect(x - 2f, y + 2f, logoHeight * brandLogo.width / brandLogo.height, logoHeight), brandLogo,
+                    ScaleMode.StretchToFill, true);
+                return;
+            }
+
             GUIStyle style = HudSkin.Text(HudFont.ExtraBold, 22, TextAnchor.MiddleLeft);
             float first = HudSkin.Measure("Deloitte", style).x;
             float dot = HudSkin.Measure(".", style).x;

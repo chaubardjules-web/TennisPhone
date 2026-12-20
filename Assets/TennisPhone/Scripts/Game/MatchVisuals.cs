@@ -734,7 +734,11 @@ namespace TennisPhone
             Camera view = views[0];
             views[1].enabled = false;
             view.rect = new Rect(0f, 0f, 1f, 1f);
-            view.fieldOfView = LobbyFieldOfView;
+            if (!FreeCamera)
+            {
+                view.fieldOfView = LobbyFieldOfView;
+            }
+
             float sway = 0.12f * Mathf.Sin(Time.unscaledTime * 0.35f);
 
             // À quatre, la caméra recule pour que tout le monde tienne à l'écran. Elle vise bas : les
@@ -742,7 +746,11 @@ namespace TennisPhone
             float reach = count == 4 ? 1.12f : 1f;
             var from = new Vector3(LobbyShift * reach + sway, 1.34f, LobbyZ - LobbyDistance * reach);
             var target = new Vector3(LobbyShift * reach + sway * 0.4f, 0.7f * reach, LobbyZ);
-            view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
+            if (!FreeCamera)
+            {
+                view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
+            }
+
             foreach (Light light in faceLights)
             {
                 if (light != null)

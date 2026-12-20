@@ -321,18 +321,20 @@ namespace TennisPhone
             return material;
         }
 
-        /// <summary>Le public animé : une image des spectateurs assis, une autre bras levés. Null si le shader manque.</summary>
-        public static Material NewCrowd(Texture seated, Texture cheering, Color tint, float cutoff, float turn)
+        /// <summary>
+        /// Le public animé : une image qui porte les spectateurs assis en bas et les mêmes, bras
+        /// levés, en haut. Null si le shader ou l'image manque.
+        /// </summary>
+        public static Material NewCrowd(Texture crowd, Color tint, float cutoff, float turn)
         {
             Shader shader = Shader.Find("TennisPhone/Crowd");
-            if (shader == null || seated == null || cheering == null)
+            if (shader == null || crowd == null)
             {
                 return null;
             }
 
             var material = new Material(shader) { name = "Public" };
-            material.SetTexture("_MainTex", seated);
-            material.SetTexture("_CheerTex", cheering);
+            material.SetTexture("_MainTex", crowd);
             material.SetColor("_Tint", tint);
             material.SetFloat("_Cutoff", cutoff);
             material.SetFloat("_Turn", turn);

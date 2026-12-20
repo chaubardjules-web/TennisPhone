@@ -1,7 +1,8 @@
 // Le public : une silhouette par spectateur, animée ici même, sommet par sommet.
 // Chaque spectateur a son tempérament (troisième jeu de coordonnées) : il se balance sur sa place,
 // se lève plus ou moins vite quand le stade s'exclame, saute et lève les bras à son rythme, puis se
-// rassoit. Deux images : assis (_MainTex) et bras levés (_CheerTex), rangées dans la même grille.
+// rassoit. Une seule image : les spectateurs assis en bas, les mêmes bras levés en haut, rangés
+// dans la même grille ; la pose est choisie au sommet, un pixel ne lit donc l'image qu'une fois.
 // Un ombrage en demi-cylindre lui donne du volume ; le bas du corps s'assombrit derrière le rang
 // de devant.
 //
@@ -13,13 +14,13 @@ Shader "TennisPhone/Crowd"
 {
     Properties
     {
-        _MainTex ("Assis", 2D) = "white" {}
-        _CheerTex ("Bras leves", 2D) = "white" {}
+        _MainTex ("Public : assis en bas, bras leves en haut", 2D) = "white" {}
         _Tint ("Teinte", Color) = (1,1,1,1)
         _Cutoff ("Seuil de decoupe", Range(0, 1)) = 0.4
         _Turn ("Part tournee vers la camera", Range(0, 1)) = 0.7
         _Saturation ("Vivacite des couleurs", Range(0, 1.5)) = 1
-        _SeatedPart ("Part de l'image occupee par un spectateur assis", Range(0, 1)) = 0.79
+        _SeatedPart ("Part de la case occupee par un spectateur assis", Range(0, 1)) = 0.79
+        _CellHeight ("Hauteur d'une case dans une pose", Range(0, 1)) = 0.5
     }
 
     SubShader
@@ -59,12 +60,12 @@ Shader "TennisPhone/Crowd"
             };
 
             sampler2D _MainTex;
-            sampler2D _CheerTex;
             fixed4 _Tint;
             fixed _Cutoff;
             fixed _Turn;
             fixed _Saturation;
             fixed _SeatedPart;
+            fixed _CellHeight;
             float _CrowdCheer;
             float _CrowdBounce;
             float3 _CrowdLight;
@@ -102,14 +103,20 @@ Shader "TennisPhone/Crowd"
                 facing = normalize(lerp(normalize(facing + float3(0.0, 0.0, 1e-5)), toCamera, _Turn));
                 float3 right = normalize(cross(facing, float3(0.0, 1.0, 0.0)));
 
+                // Assis, il n'occupe que le bas de sa case : la silhouette est raccourcie d'autant,
+                // et lit la moitié basse de l'image ; bras levés, la moitié haute.
                 float side = v.corner.x / halfWidth;
                 float level = v.corner.y / height;
+                float part = lerp(_SeatedPart, 1.0, up);
+                float tall = v.corner.y * part;
                 float stretch = 1.0 + 0.035 * _CrowdBounce * hop * standing;
                 float3 world = foot
-                    + right * (v.corner.x + lean * v.corner.y)
-                    + float3(0.0, v.corner.y * stretch + lift, 0.0);
+                    + right * (v.corner.x + lean * tall)
+                    + float3(0.0, tall * stretch + lift, 0.0);
                 o.pos = mul(UNITY_MATRIX_VP, float4(world, 1.0));
-                o.uv = v.uv;
+                float cellBottom = v.uv.y - level * _CellHeight;
+                o.uv = float2(v.uv.x, (cellBottom + level * _CellHeight * part) * 0.5 + 0.5 * up);
+                level *= part;
 
                 // Volume : la silhouette est éclairée comme un demi-cylindre tourné vers la caméra.
                 float3 lightDir = normalize(_CrowdLight + float3(0.0, 1e-4, 0.0));
@@ -125,13 +132,7 @@ Shader "TennisPhone/Crowd"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                fixed up = step(0.5, i.shape.z);
-                fixed4 seated = tex2D(_MainTex, i.uv);
-                fixed4 cheering = tex2D(_CheerTex, i.uv);
-
-                // Assis, seule la partie basse de la case est occupée.
-                seated.a *= step(i.shape.y, _SeatedPart);
-                fixed4 c = lerp(seated, cheering, up);
+                fixed4 c = tex2D(_MainTex, i.uv);
                 clip(c.a - _Cutoff);
 
                 fixed grey = dot(c.rgb, fixed3(0.299, 0.587, 0.114));

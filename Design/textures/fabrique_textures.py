@@ -146,3 +146,12 @@ v2 = val * (1 - 0.06 * cold)
 out = np.dstack([h2 / 360 * 255, s2 * 255, v2 * 255]).clip(0, 255).astype(np.uint8)
 Image.fromarray(out, 'HSV').convert('RGB').save(f'{OUT}/ciel.png')
 print('ecrit dans', OUT)
+
+# Le public en une seule image, lue par le shader « TennisPhone/Crowd » : bras levés en haut,
+# assis en bas, dans la même grille.
+bas = Image.open(f'{OUT}/public_assis.png').convert('RGBA')
+haut = Image.open(f'{OUT}/public_debout.png').convert('RGBA')
+ensemble = Image.new('RGBA', (bas.width, bas.height * 2), (0, 0, 0, 0))
+ensemble.paste(haut, (0, 0))
+ensemble.paste(bas, (0, bas.height))
+ensemble.save(f'{OUT}/public.png')
