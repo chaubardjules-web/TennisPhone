@@ -12,6 +12,9 @@ namespace TennisPhone
         /// <summary>Texte du clin d'œil : le point est vert, comme sur le logo.</summary>
         public const string DeloitteDigital = "Deloitte<color=#86BC25>.</color> Digital";
 
+        /// <summary>Second nom sur les bandeaux, en texte lui aussi (aucun logo).</summary>
+        public const string PierreFabre = "Pierre Fabre";
+
         static Font font;
         static Material textMaterial;
 

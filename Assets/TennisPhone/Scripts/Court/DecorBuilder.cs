@@ -31,6 +31,12 @@ namespace TennisPhone
 
         /// <summary>Pancartes tenues par le public : elles se lèvent quand il s'exclame.</summary>
         public readonly List<Transform> Signs = new List<Transform>();
+
+        /// <summary>Éclairs d'appareils photo : quelques halos, déplacés et allumés un instant dans le public.</summary>
+        public readonly List<GameObject> Flashes = new List<GameObject>();
+
+        /// <summary>Places du public où un éclair peut partir.</summary>
+        public readonly List<Vector3> FlashSpots = new List<Vector3>();
     }
 
     /// <summary>
@@ -117,14 +123,15 @@ namespace TennisPhone
             Texture2D seatedImage = Textures.Load("public_assis", false);
             Texture2D cheeringImage = Textures.Load("public_debout", false);
             Material seated = Palette.NewSprite(seatedImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
-            Material cheering = Palette.NewSprite(cheeringImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
-            if (seated == null || cheering == null)
+            Material crowd = Palette.NewCrowd(seatedImage, cheeringImage, Palette.Hex(0xC9AE92), 0.35f, 0.72f);
+            if (seated == null || crowd == null)
             {
                 return false;
             }
 
             seated.SetFloat("_Saturation", 0.62f);
-            cheering.SetFloat("_Saturation", 0.62f);
+            crowd.SetFloat("_Saturation", 0.66f);
+            crowd.SetFloat("_SeatedPart", SeatedPart);
 
             decor.LanternMaterials = new Material[0];
             decor.LanternColors = new Color[0];
@@ -135,7 +142,7 @@ namespace TennisPhone
             Material canvas = Palette.NewWorldTex(Palette.Hex(0x23624B), Textures.Canvas, 5f);
             var night = new NightParts
             {
-                Wood = wood, DarkWood = darkWood, Canvas = canvas, Seated = seated, Cheering = cheering,
+                Wood = wood, DarkWood = darkWood, Canvas = canvas, Seated = seated, Crowd = crowd,
                 Stairs = Palette.NewWorldTex(Palette.Hex(0xE2B27C), Textures.Wood, 1f),
             };
 
@@ -172,6 +179,18 @@ namespace TennisPhone
             night.Bulbs.Build(root, "Ampoules", decor.BulbMaterial, 1f);
             night.Lamps.Build(root, "Lampes des projecteurs", Palette.NewGlow(3f), 12f);
 
+            // Éclairs d'appareils photo, éteints au repos.
+            Material flash = Palette.NewGlow(5f);
+            Transform flashes = Group(root, "Eclairs");
+            for (int i = 0; i < FlashCount && flash != null; i++)
+            {
+                var one = new SpriteMesh();
+                one.AddDisc(Vector3.zero, 1f, new Color(1f, 0.97f, 0.9f, 1f));
+                Transform holder = one.Build(flashes, "Eclair " + (i + 1), flash, 1f);
+                holder.gameObject.SetActive(false);
+                decor.Flashes.Add(holder.gameObject);
+            }
+
             // Seul ce qui est posé sur le court porte une ombre (chaise d'arbitre, bancs, juges) :
             // les ombres des tribunes coûteraient cher sans rien montrer.
             foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>())
@@ -195,6 +214,9 @@ namespace TennisPhone
         /// <summary>Force des ampoules des guirlandes au repos.</summary>
         public const float BulbIntensity = 1.5f;
 
+        /// <summary>Nombre d'éclairs d'appareils photo visibles au même instant, au plus.</summary>
+        const int FlashCount = 16;
+
         /// <summary>Ce que les tribunes de nuit partagent : matières et maillages communs.</summary>
         sealed class NightParts
         {
@@ -202,8 +224,11 @@ namespace TennisPhone
             public Material DarkWood;
             public Material Canvas;
             public Material Stairs;
+            /// <summary>Silhouettes fixes : arbitre, juges de ligne.</summary>
             public Material Seated;
-            public Material Cheering;
+
+            /// <summary>Le public des tribunes, animé par son shader.</summary>
+            public Material Crowd;
             public readonly SpriteMesh Rails = new SpriteMesh();
             public readonly SpriteMesh Bulbs = new SpriteMesh();
             public readonly SpriteMesh Lamps = new SpriteMesh();
@@ -232,12 +257,12 @@ namespace TennisPhone
             Vector3 railFrom = inner - along * (length * 0.5f) + Vector3.up * (baseHeight + 0.06f) - outward * 0.02f;
             night.Rails.AddWall(railFrom, railFrom + along * length, 0.5f, new Rect(0f, 0f, length, 1f), Color.white);
 
-            var seatedGroups = new SpriteMesh[CrowdGroups];
-            var cheeringGroups = new SpriteMesh[CrowdGroups];
+            // Le public est découpé en tronçons le long de la tribune : ceux qui sont hors du
+            // champ ne sont pas dessinés.
+            var groups = new SpriteMesh[CrowdGroups];
             for (int i = 0; i < CrowdGroups; i++)
             {
-                seatedGroups[i] = new SpriteMesh();
-                cheeringGroups[i] = new SpriteMesh();
+                groups[i] = new SpriteMesh();
             }
 
             int seats = Mathf.FloorToInt(length / SeatPitch) - 1;
@@ -289,16 +314,23 @@ namespace TennisPhone
                     float tone = shade * (0.9f + 0.14f * (float)random.NextDouble());
                     float size = 0.94f + 0.12f * (float)random.NextDouble();
                     var color = new Color(tone, tone * 0.98f, tone * 0.95f, 1f);
-                    int group = random.Next(CrowdGroups);
-                    var seatedCell = new Rect(cell.x, cell.y, cell.width, cell.height * SeatedPart);
-                    seatedGroups[group].AddStanding(foot, -outward, SpectatorWidth * size, SpectatorHeight * size * SeatedPart, seatedCell, color);
-                    cheeringGroups[group].AddStanding(foot, -outward, SpectatorWidth * size, SpectatorHeight * size, cell, color);
+
+                    // Son tempérament : son rythme, et le bruit qu'il faut pour qu'il se lève.
+                    float seed = (float)random.NextDouble();
+                    float eager = 0.06f + 0.92f * (float)random.NextDouble();
+                    int group = Mathf.Min(CrowdGroups - 1, seat * CrowdGroups / seats);
+                    groups[group].AddSpectator(foot, -outward, SpectatorWidth * size, SpectatorHeight * size, cell, color, seed, eager);
+                    if ((seat * 7 + tier * 13) % 23 == 0)
+                    {
+                        // Un spectateur sur vingt-trois a un appareil photo.
+                        decor.FlashSpots.Add(foot + Vector3.up * 0.62f - outward * 0.15f);
+                    }
 
                     // De temps en temps, un spectateur tient une pancarte au-dessus de sa tête.
                     if (tier >= 2 && random.Next(70) == 0)
                     {
                         string text = SignTexts[decor.Signs.Count % SignTexts.Length];
-                        bool brand = text == SignBuilder.DeloitteDigital;
+                        bool brand = text == SignBuilder.DeloitteDigital || text == SignBuilder.PierreFabre;
                         Transform sign = SignBuilder.Board(parent, "Pancarte", foot + Vector3.up * 0.95f,
                             Quaternion.LookRotation(outward), new Vector2(1.25f, 0.5f), text,
                             brand ? Palette.Encre : Palette.Blanc, brand ? Palette.Blanc : Palette.Encre);
@@ -309,18 +341,8 @@ namespace TennisPhone
 
             for (int i = 0; i < CrowdGroups; i++)
             {
-                Transform group = Group(parent, "Public " + (i + 1));
-                Transform rest = seatedGroups[i].Build(group, "Assis", night.Seated, 2f);
-                Transform up = cheeringGroups[i].Build(group, "Bras levés", night.Cheering, 2f);
-                if (rest == null || up == null)
-                {
-                    continue;
-                }
-
-                up.gameObject.SetActive(false);
-                decor.Spectators.Add(group);
-                decor.CrowdArms.Add(up.gameObject);
-                decor.CrowdRestArms.Add(rest.gameObject);
+                // Marge : un spectateur debout dépasse sa place en sautant.
+                groups[i].Build(parent, "Public " + (i + 1), night.Crowd, 2.4f);
             }
 
             // Mur de fond, puis la guirlande : des poteaux, un câble qui pend, une ampoule tous les 60 cm.
@@ -688,10 +710,13 @@ namespace TennisPhone
             {
                 // Face avant tournée vers le court.
                 Quaternion rotation = Quaternion.LookRotation(Vector3.right * side);
-                foreach (float z in new[] { -13.5f, -4.5f, 4.5f, 13.5f })
+                float[] places = { -13.5f, -4.5f, 4.5f, 13.5f };
+                for (int i = 0; i < places.Length; i++)
                 {
-                    SignBuilder.Board(parent, "Bandeau de côté", new Vector3(side * x, 0.45f, z), rotation, size,
-                        SignBuilder.DeloitteDigital, board, text);
+                    // Un bandeau sur deux porte le second nom, en quinconce d'un côté à l'autre.
+                    bool second = (i + (side > 0f ? 1 : 0)) % 2 == 1;
+                    SignBuilder.Board(parent, "Bandeau de côté", new Vector3(side * x, 0.45f, places[i]), rotation, size,
+                        second ? SignBuilder.PierreFabre : SignBuilder.DeloitteDigital, board, text);
                 }
             }
 
@@ -705,7 +730,8 @@ namespace TennisPhone
                     float boardX = Palette.Evening ? 5.6f : 10.2f;
                     float boardZ = Palette.Evening ? BackHedgeZ - 0.24f : BackHedgeZ - 0.74f;
                     SignBuilder.Board(parent, "Bandeau du fond", new Vector3(corner * boardX, 1.25f, end * boardZ),
-                        rotation, new Vector2(Palette.Evening ? 4.6f : 6f, Palette.Evening ? 0.8f : 1f), SignBuilder.DeloitteDigital, board, text);
+                        rotation, new Vector2(Palette.Evening ? 4.6f : 6f, Palette.Evening ? 0.8f : 1f),
+                        corner * end > 0f ? SignBuilder.PierreFabre : SignBuilder.DeloitteDigital, board, text);
                 }
             }
         }
@@ -783,8 +809,8 @@ namespace TennisPhone
         /// <summary>Textes des pancartes du public. Une sur deux porte le nom de la maison.</summary>
         static readonly string[] SignTexts =
         {
-            SignBuilder.DeloitteDigital, "ALLEZ !", SignBuilder.DeloitteDigital, "QUEL POINT !",
-            SignBuilder.DeloitteDigital, "#TeamDigital", SignBuilder.DeloitteDigital, "ON Y CROIT",
+            SignBuilder.DeloitteDigital, "ALLEZ !", SignBuilder.PierreFabre, "QUEL POINT !",
+            SignBuilder.DeloitteDigital, "#TeamDigital", SignBuilder.PierreFabre, "ON Y CROIT",
         };
 
         /// <summary>Une tribune : des marches qui montent vers l'extérieur, des sièges, un mur de fond.</summary>
@@ -862,7 +888,7 @@ namespace TennisPhone
                         if (tier >= 1 && random.Next(11) == 0)
                         {
                             string text = SignTexts[decor.Signs.Count % SignTexts.Length];
-                            bool brand = text == SignBuilder.DeloitteDigital;
+                            bool brand = text == SignBuilder.DeloitteDigital || text == SignBuilder.PierreFabre;
                             Transform sign = SignBuilder.Board(parent, "Pancarte", position + Vector3.up * SignRestHeight,
                                 Quaternion.LookRotation(outward), new Vector2(1.25f, 0.5f), text,
                                 brand ? Palette.Encre : Palette.Blanc, brand ? Palette.Blanc : Palette.Encre);
@@ -1172,6 +1198,14 @@ namespace TennisPhone
         const float CheerDuration = 1.4f;
         const float CheerHeight = 0.14f;
 
+        static readonly int CrowdCheerId = Shader.PropertyToID("_CrowdCheer");
+        static readonly int CrowdBounceId = Shader.PropertyToID("_CrowdBounce");
+        static readonly int CrowdLightId = Shader.PropertyToID("_CrowdLight");
+
+        /// <summary>Part du public debout et vigueur de ses sauts, envoyées au shader du public.</summary>
+        float crowdCheer;
+        float crowdBounce;
+
         DecorVisual decor;
         float pulseStart = -10f;
         bool pulsing;
@@ -1196,6 +1230,13 @@ namespace TennisPhone
             {
                 signHeights[i] = decor.Signs[i].localPosition.y;
             }
+
+            // Le public est éclairé du côté d'où vient la lumière principale.
+            Light sun = RenderSettings.sun;
+            Vector3 light = sun != null ? -sun.transform.forward : new Vector3(-0.68f, 0.66f, -0.33f);
+            Shader.SetGlobalVector(CrowdLightId, light);
+            Shader.SetGlobalFloat(CrowdCheerId, 0f);
+            Shader.SetGlobalFloat(CrowdBounceId, 0f);
         }
 
         /// <summary>Le public s'exclame : il sautille et lève ses pancartes.</summary>
@@ -1258,6 +1299,8 @@ namespace TennisPhone
                 return;
             }
 
+            UpdateCrowd();
+
             float time = Time.time;
             for (int i = 0; i < decor.LanternPivots.Count; i++)
             {
@@ -1306,6 +1349,75 @@ namespace TennisPhone
             pulsing = progress < 1f;
             float wave = pulsing ? 0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * 3f * progress) : 0f;
             SetGlow(Mathf.Lerp(decor.LanternGlow, PulseGlow, wave));
+        }
+
+        /// <summary>
+        /// Le public du stade de nuit : plus l'exclamation est forte, plus il y a de monde debout et
+        /// plus on saute ; chacun se rassoit à son tour quand elle retombe.
+        /// </summary>
+        void UpdateCrowd()
+        {
+            float envelope = 0f;
+            if (cheering)
+            {
+                float cheer = (Time.time - cheerStart) / cheerDuration;
+                envelope = Mathf.Clamp01(cheer * 8f) * Mathf.Clamp01((1f - cheer) * 2.5f);
+            }
+
+            float standing = cheerStrength >= ArmsStrength
+                ? Mathf.Lerp(0.72f, 1.05f, Mathf.InverseLerp(ArmsStrength, 3f, cheerStrength))
+                : Mathf.Lerp(0.04f, 0.2f, Mathf.InverseLerp(0.2f, ArmsStrength, cheerStrength));
+            float vigor = Mathf.Clamp01(0.3f + 0.3f * cheerStrength);
+            crowdCheer = Mathf.MoveTowards(crowdCheer, standing * envelope, Time.deltaTime * 2.4f);
+            crowdBounce = Mathf.MoveTowards(crowdBounce, vigor * envelope, Time.deltaTime * 3f);
+            Shader.SetGlobalFloat(CrowdCheerId, crowdCheer);
+            Shader.SetGlobalFloat(CrowdBounceId, crowdBounce);
+            UpdateFlashes();
+        }
+
+        /// <summary>Durée d'un éclair d'appareil photo, en secondes.</summary>
+        const float FlashDuration = 0.07f;
+
+        float[] flashEnds;
+        int nextFlash;
+
+        /// <summary>Quand le stade est debout, des appareils photo crépitent dans les tribunes.</summary>
+        void UpdateFlashes()
+        {
+            int count = decor.Flashes.Count;
+            if (count == 0 || decor.FlashSpots.Count == 0)
+            {
+                return;
+            }
+
+            if (flashEnds == null)
+            {
+                flashEnds = new float[count];
+            }
+
+            float time = Time.time;
+            for (int i = 0; i < count; i++)
+            {
+                if (flashEnds[i] > 0f && time >= flashEnds[i])
+                {
+                    flashEnds[i] = 0f;
+                    decor.Flashes[i].SetActive(false);
+                }
+            }
+
+            // Jusqu'à vingt-cinq éclairs par seconde au plus fort de l'ovation.
+            float rate = 25f * Mathf.Clamp01((crowdCheer - 0.3f) * 1.6f);
+            if (rate <= 0f || Random.value > rate * Time.deltaTime || flashEnds[nextFlash] > 0f)
+            {
+                return;
+            }
+
+            GameObject flash = decor.Flashes[nextFlash];
+            flash.transform.position = decor.FlashSpots[Random.Range(0, decor.FlashSpots.Count)];
+            flash.transform.localScale = Vector3.one * Random.Range(0.55f, 1.15f);
+            flash.SetActive(true);
+            flashEnds[nextFlash] = time + FlashDuration;
+            nextFlash = (nextFlash + 1) % count;
         }
 
         void SetGlow(float glow)

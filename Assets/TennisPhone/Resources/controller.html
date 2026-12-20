@@ -6,11 +6,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Raquette</title>
 <style>
-  /* Couleurs de la charte du jeu : ardoise, crème, moutarde, framboise et lavande pour les deux camps. */
+  /* Couleurs de la charte du jeu : ardoise, crème, moutarde, framboise et lavande pour les deux camps.
+     Un seul rayon (--r), un seul espacement (--gap), une seule marge de page (--pad). */
   :root {
     color-scheme: dark;
     --bg: #17262b; --panel: #1f2a30; --panel-2: #31424b; --text: #fff4dc; --muted: #b8c6c4;
     --accent: #ffc53d; --good: #4fd08a; --bad: #ff6b4a; --team0: #e0457b; --team1: #c4b0ff; --ink: #17262b;
+    --r: 18px; --gap: 12px; --pad: 16px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; }
@@ -21,154 +23,204 @@
     touch-action: none; overscroll-behavior: none; overflow: hidden;
   }
   [hidden] { display: none !important; }
-  button { font: inherit; color: inherit; border: 0; }
+  button { font: inherit; color: inherit; border: 0; margin: 0; padding: 0; background: none; -webkit-appearance: none; appearance: none; }
+  svg { display: block; width: 100%; height: 100%; }
 
   /* Écran d'arrivée : prénom et activation des capteurs. */
   #setup {
     height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding: 24px 20px; text-align: center;
+    padding: 24px var(--pad); text-align: center;
   }
-  #setup h1 { font-size: 36px; margin: 0; letter-spacing: 1px; font-weight: 800; }
-  .brand { font-weight: 800; font-size: 17px; margin: 2px 0 18px; }
+  #setup > * { width: 100%; max-width: 420px; flex: none; }
+  #setup .logo { width: 84px; height: 84px; color: var(--accent); margin-bottom: 10px; }
+  #setup h1 { font-size: 36px; line-height: 1.1; margin: 0; letter-spacing: 1px; font-weight: 800; }
+  .brand { font-weight: 800; font-size: 17px; margin: 4px 0 26px; }
   .brand i { color: #86bc25; font-style: normal; }
-  #status { min-height: 1.4em; margin: 0 0 12px; color: var(--muted); max-width: 420px; }
+  #status { min-height: 1.4em; margin: 0 0 var(--gap); color: var(--muted); font-size: 15px; }
   #status.error { color: var(--bad); }
   #name {
-    width: 100%; max-width: 420px; border-radius: 16px; padding: 16px; margin-bottom: 12px; text-align: center;
+    height: 60px; border-radius: var(--r); padding: 0 16px; margin-bottom: var(--gap); text-align: center;
     font: inherit; font-size: 20px; font-weight: 700; color: var(--text); background: var(--panel-2); border: 0; outline: 0;
-    -webkit-user-select: text; user-select: text;
+    -webkit-user-select: text; user-select: text; -webkit-appearance: none; appearance: none;
   }
   #name::placeholder { color: var(--muted); font-weight: 600; }
-  #setup button {
-    width: 100%; max-width: 420px; border-radius: 18px; padding: 22px 16px;
-    font-size: 22px; font-weight: 800; background: var(--accent); color: var(--ink);
+  #start {
+    height: 76px; border-radius: var(--r);
+    font-size: 26px; font-weight: 800; letter-spacing: 0.5px; background: var(--accent); color: var(--ink);
   }
-  #setup button.secondary { margin-top: 12px; background: var(--panel-2); color: var(--text); font-size: 17px; font-weight: 600; padding: 16px; }
+  #simulate {
+    height: 48px; margin-top: var(--gap); border-radius: var(--r);
+    box-shadow: inset 0 0 0 1.5px var(--panel-2); color: var(--muted); font-size: 15px; font-weight: 700;
+  }
 
-  /* Écran de jeu. */
+  /* Écran de jeu : une colonne, du haut vers le bas. */
   #play {
-    height: 100%; display: flex; flex-direction: column; gap: 10px;
-    padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+    height: 100%; display: flex; flex-direction: column; gap: var(--gap);
+    padding: calc(12px + env(safe-area-inset-top)) var(--pad) calc(var(--pad) + env(safe-area-inset-bottom));
   }
-  #badge { display: flex; align-items: center; gap: 10px; }
-  #seat { border-radius: 999px; padding: 6px 16px; font-weight: 800; font-size: 18px; color: var(--ink); background: var(--muted); }
+  #play > * { flex: none; }
+
+  /* Bandeau : le prénom aux couleurs du camp, « Inviter » à l'accueil, l'état de la liaison. */
+  #badge { display: flex; align-items: center; gap: 10px; height: 36px; }
+  #seat {
+    height: 36px; line-height: 36px; border-radius: 999px; padding: 0 16px; max-width: 55%;
+    font-weight: 800; font-size: 17px; color: var(--ink); background: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   #seat.team0 { background: var(--team0); }
   #seat.team1 { background: var(--team1); }
-  #link { flex: 1; font-size: 12.5px; color: var(--muted); text-align: right; }
-  #link::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 7px; background: var(--good); }
-  #link.error { color: var(--bad); }
+  #badge .gap { flex: 1; }
+  #invite {
+    height: 36px; border-radius: 999px; padding: 0 14px 0 11px;
+    box-shadow: inset 0 0 0 1.5px var(--panel-2); color: var(--text); font-size: 14px; font-weight: 700;
+  }
+  #invite.done { background: var(--panel-2); }
+  .in { position: relative; display: inline-flex; align-items: center; gap: 7px; vertical-align: middle; }
+  .ico { width: 18px; height: 18px; flex: none; }
+  #link { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--bad); }
+  #link::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
+  #link.slow::after { background: var(--accent); }
   #link.error::after { background: var(--bad); }
 
-  /* Choix du personnage : un portrait, deux flèches. */
-  #skin { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
-  #skin button { width: 58px; height: 96px; border-radius: 18px; background: var(--panel); font-size: 40px; font-weight: 800; line-height: 1; flex: none; }
-  #skin button:active { background: var(--panel-2); }
-  #portrait { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  #avatar { height: calc(100% - 44px); max-height: 250px; aspect-ratio: 10 / 11; }
-  #avatar svg { width: 100%; height: 100%; display: block; }
-  #skinName { font-size: 26px; font-weight: 800; margin-top: 4px; }
-  #dots { display: flex; justify-content: center; gap: 6px; }
-  #dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--panel-2); }
-  #dots i.on { background: var(--accent); }
-
-  #score { background: var(--panel); border-radius: 14px; padding: 8px 12px; }
+  /* Score du match. */
+  #score { background: var(--panel); border-radius: var(--r); padding: 8px 12px; }
   .row { display: flex; align-items: center; gap: 8px; height: 34px; font-weight: 700; font-size: 18px; }
   .row .side { width: 12px; height: 12px; border-radius: 50%; flex: none; }
   .row .dot { width: 10px; height: 10px; border-radius: 50%; background: transparent; flex: none; }
   .row.serving .dot { background: #d9f233; }
   .row.mine .name { color: var(--accent); }
   .row .name { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .games { width: 34px; text-align: center; font-size: 22px; background: var(--panel-2); border-radius: 8px; }
-  .row .points { width: 58px; text-align: center; font-size: 22px; background: var(--text); color: var(--ink); border-radius: 8px; }
+  .row .games { width: 34px; height: 28px; line-height: 28px; text-align: center; font-size: 20px; background: var(--panel-2); border-radius: 8px; }
+  .row .points { width: 58px; height: 28px; line-height: 28px; text-align: center; font-size: 20px; background: var(--text); color: var(--ink); border-radius: 8px; }
+
+  /* Choix du personnage : un portrait, deux flèches. */
+  #skin { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  #skin button { width: 52px; height: 84px; border-radius: var(--r); background: var(--panel); color: var(--muted); flex: none; }
+  #skin button:active { background: var(--panel-2); }
+  #skin button svg { width: 22px; height: 22px; margin: 0 auto; }
+  #portrait { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #avatar { height: calc(100% - 64px); max-height: 290px; max-width: 100%; aspect-ratio: 10 / 11; }
+  #skinName { font-size: 24px; line-height: 1.2; font-weight: 800; margin-top: 8px; }
+  #dots { display: flex; justify-content: center; gap: 6px; height: 7px; margin-top: 12px; }
+  #dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--panel-2); }
+  #dots i.on { background: var(--accent); }
 
   /* Choix du nombre de joueurs, à l'accueil du jeu. */
-  #modes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  #modes button { border-radius: 16px; padding: 6px 4px; background: var(--panel); font-weight: 800; }
-  #modes button b { display: block; font-size: 36px; line-height: 1.1; }
+  #modes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--gap); }
+  #modes button { height: 72px; border-radius: var(--r); background: var(--panel); color: var(--muted); }
+  #modes b { display: block; font-size: 32px; line-height: 1; font-weight: 800; color: var(--text); }
+  #modes small { display: block; font-size: 12px; line-height: 1.2; font-weight: 700; margin-top: 5px; }
   #modes button.on { background: var(--text); color: var(--ink); }
-  #modes button.on b { color: var(--team0); }
+  #modes button.on b { color: var(--ink); }
 
-  /* Petits boutons : appui maintenu, pour ne rien déclencher par accident pendant un swing. */
-  #tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .hold {
-    position: relative; height: 46px; border-radius: 12px; overflow: hidden;
-    background: var(--panel-2); font-size: 15px; font-weight: 600;
-  }
-  .hold .fill { position: absolute; inset: 0; background: var(--accent); opacity: 0.55; transform: scaleX(0); transform-origin: left; }
+  /* Boutons à appui maintenu, pour ne rien déclencher par accident pendant un swing : une jauge se remplit. */
+  .hold { position: relative; overflow: hidden; border-radius: var(--r); }
+  .hold .fill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--accent); opacity: 0.55; transform: scaleX(0); transform-origin: left; }
   .hold.pressing .fill { transform: scaleX(1); transition: transform var(--hold-ms, 450ms) linear; }
-  .hold span { position: relative; }
-  .hold.done { background: var(--good); color: var(--ink); }
+  .hold.done { background: var(--good); color: var(--ink); box-shadow: none; }
 
+  /* Outils discrets du match : recentrer, pause. */
+  #tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--gap); }
+  .tool { height: 44px; box-shadow: inset 0 0 0 1.5px var(--panel-2); color: var(--muted); font-size: 14px; font-weight: 700; }
+  /* Sur la pause et les résultats, ils passent sous le grand bouton. */
+  #play.paused #tools, #play.results #tools { order: 9; }
+
+  /* Réglages : une rangée de cases égales, la valeur en gras, son nom dessous. */
+  #opts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--gap); }
+  .opt { height: 60px; background: var(--panel); padding: 0 4px; }
+  .opt b { position: relative; display: block; font-size: 17px; line-height: 1.2; font-weight: 800; white-space: nowrap; }
+  .opt small { position: relative; display: block; font-size: 12px; line-height: 1.2; font-weight: 600; margin-top: 3px; color: var(--muted); white-space: nowrap; }
+  .opt.done small { color: var(--ink); }
+
+  /* Message du moment : un dessin discret, un titre, une ligne au plus. */
   #message { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 6px; }
-  #title { font-size: 30px; font-weight: 800; line-height: 1.15; }
+  #play.lobby #message { display: none; }
+  #art { width: 148px; height: 148px; color: var(--panel-2); margin-bottom: 18px; flex: none; }
+  #art.accent { color: var(--accent); }
+  #title { font-size: 34px; font-weight: 800; line-height: 1.15; }
   #title.good { color: var(--good); }
   #title.bad { color: var(--bad); }
   #title.accent { color: var(--accent); }
-  #detail { margin-top: 8px; color: var(--muted); font-size: 16px; }
+  #detail { margin-top: 8px; color: var(--muted); font-size: 17px; line-height: 1.3; }
+  #detail:empty { display: none; }
+  #detail.big { margin-top: 10px; font-size: 52px; line-height: 1.1; font-weight: 800; color: var(--text); }
 
-  /* Grand bouton du bas : son rôle dépend du moment du match. */
-  #play.lobby #message { display: none; }
-  #play.lobby #action { height: 16vh; min-height: 92px; }
+  /* Grand bouton du bas : il n'apparaît que s'il y a quelque chose à appuyer. */
   #action {
-    position: relative; overflow: hidden; height: 30vh; min-height: 130px; border-radius: 22px;
-    font-size: 30px; font-weight: 800; letter-spacing: 0.5px;
-    background: var(--panel); color: var(--muted);
+    position: relative; overflow: hidden; height: 14vh; min-height: 92px; border-radius: var(--r);
+    font-size: 28px; font-weight: 800; letter-spacing: 0.5px; background: var(--accent); color: var(--ink);
   }
-  #action .fill { position: absolute; inset: 0; background: rgba(255,255,255,0.35); transform: scaleX(0); transform-origin: left; }
+  #action.tall { height: 28vh; min-height: 130px; }
+  #action .fill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.4); transform: scaleX(0); transform-origin: left; }
   #action.pressing .fill { transform: scaleX(1); transition: transform var(--hold-ms, 450ms) linear; }
   #action span { position: relative; }
-  #action.live { background: var(--accent); color: var(--ink); }
-  #action.hit { background: #1f3b2c; color: var(--good); }
-  #action small { display: block; font-size: 15px; font-weight: 600; opacity: 0.85; margin-top: 6px; letter-spacing: 0; }
 
-  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 0.18s ease-out; }
+  /* Petits écrans : le dessin rétrécit pour laisser la place au texte. */
+  @media (max-height: 600px) {
+    #art { width: 96px; height: 96px; margin-bottom: 12px; }
+    #title { font-size: 30px; }
+    #detail.big { font-size: 44px; }
+    #setup .logo { width: 64px; height: 64px; }
+  }
+
+  #flash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: #fff; opacity: 0; pointer-events: none; transition: opacity 0.18s ease-out; }
   #hapticBox { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }
 </style>
 </head>
 <body>
 <section id="setup">
+  <div class="logo" id="logo"></div>
   <h1>DIGITAL OPEN</h1>
   <div class="brand">Deloitte<i>.</i> Digital</div>
   <p id="status"></p>
   <input id="name" type="text" maxlength="10" placeholder="Ton prénom" autocomplete="off" autocapitalize="words" spellcheck="false">
   <button id="start" type="button">JOUER</button>
-  <button id="simulate" type="button" class="secondary" hidden>Capteurs simulés</button>
+  <button id="simulate" type="button" hidden>Capteurs simulés</button>
 </section>
 
 <section id="play" hidden>
-  <div id="badge"><span id="seat">…</span><span id="link"></span></div>
+  <div id="badge">
+    <span id="seat">…</span>
+    <span class="gap"></span>
+    <button type="button" id="invite" hidden><span class="in"><span class="ico" id="inviteIcon"></span><span>Inviter</span></span></button>
+    <span id="link"></span>
+  </div>
 
   <div id="score">
     <div class="row" id="row0"><span class="side" style="background:var(--team0)"></span><span class="dot"></span><span class="name" id="name0"></span><span class="games" id="games0">0</span><span class="points" id="points0">0</span></div>
     <div class="row" id="row1"><span class="side" style="background:var(--team1)"></span><span class="dot"></span><span class="name" id="name1"></span><span class="games" id="games1">0</span><span class="points" id="points1">0</span></div>
   </div>
 
-  <div id="skin" hidden>
-    <button type="button" id="prevSkin" aria-label="Personnage précédent">‹</button>
-    <div id="portrait"><div id="avatar"></div><div id="skinName"></div></div>
-    <button type="button" id="nextSkin" aria-label="Personnage suivant">›</button>
+  <div id="tools" hidden>
+    <button class="hold tool" type="button" id="tool1"><span class="fill"></span><span class="in"><span class="ico" id="tool1Icon"></span><span id="tool1Label"></span></span></button>
+    <button class="hold tool" type="button" id="tool2"><span class="fill"></span><span class="in"><span class="ico" id="tool2Icon"></span><span id="tool2Label"></span></span></button>
   </div>
-  <div id="dots" hidden></div>
+
+  <div id="skin" hidden>
+    <button type="button" id="prevSkin" aria-label="Personnage précédent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div id="portrait"><div id="avatar"></div><div id="skinName"></div><div id="dots"></div></div>
+    <button type="button" id="nextSkin" aria-label="Personnage suivant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
 
   <div id="modes" hidden>
-    <button type="button" data-mode="1"><b>1</b></button>
-    <button type="button" data-mode="2"><b>2</b></button>
-    <button type="button" data-mode="4"><b>4</b></button>
-  </div>
-
-  <div id="tools">
-    <button class="hold" type="button" id="tool1"><span class="fill"></span><span id="tool1Label">Recentrer</span></button>
-    <button class="hold" type="button" id="tool2"><span class="fill"></span><span id="tool2Label">Pause</span></button>
-    <button class="hold" type="button" id="tool3"><span class="fill"></span><span id="tool3Label">Niveau</span></button>
-    <button class="hold" type="button" id="tool4"><span class="fill"></span><span id="tool4Label">Main</span></button>
+    <button type="button" data-mode="1"><b>1</b><small>Solo</small></button>
+    <button type="button" data-mode="2"><b>2</b><small>Duel</small></button>
+    <button type="button" data-mode="4"><b>4</b><small>Double</small></button>
   </div>
 
   <div id="message">
+    <div id="art" hidden></div>
     <div id="title"></div>
     <div id="detail"></div>
   </div>
 
-  <button id="action" type="button"><span class="fill"></span><span id="actionLabel"></span></button>
+  <div id="opts" hidden>
+    <button class="hold opt" type="button" id="opt1"><span class="fill"></span><b id="opt1Value"></b><small id="opt1Name"></small></button>
+    <button class="hold opt" type="button" id="opt2"><span class="fill"></span><b id="opt2Value"></b><small id="opt2Name"></small></button>
+    <button class="hold opt" type="button" id="opt3"><span class="fill"></span><b id="opt3Value"></b><small id="opt3Name"></small></button>
+  </div>
+
+  <button id="action" type="button" hidden><span class="fill"></span><span id="actionLabel"></span></button>
 </section>
 
 <div id="flash"></div>
@@ -179,12 +231,14 @@
 
   var HOLD_MS = 450;
   var OUTCOME_MS = 3200;
+  var SLOW_MS = 150;          // au-delà, le voyant de liaison passe au jaune
 
   function $(id) { return document.getElementById(id); }
   var setupEl = $('setup'), playEl = $('play'), statusEl = $('status');
   var startButton = $('start'), simulateButton = $('simulate'), nameInput = $('name');
-  var linkEl = $('link'), titleEl = $('title'), detailEl = $('detail'), seatEl = $('seat');
+  var linkEl = $('link'), titleEl = $('title'), detailEl = $('detail'), seatEl = $('seat'), artEl = $('art');
   var actionEl = $('action'), actionLabel = $('actionLabel');
+  var toolsEl = $('tools'), optsEl = $('opts'), inviteEl = $('invite'), scoreEl = $('score');
   var flashEl = $('flash'), hapticLabel = $('hapticLabel');
   var modesEl = $('modes'), skinEl = $('skin'), dotsEl = $('dots'), avatarEl = $('avatar'), skinNameEl = $('skinName');
   var skins = [];             // bibliothèque de personnages envoyée par le jeu
@@ -206,9 +260,28 @@
   var outcome = null;         // dernière annonce (point, faute…)
   var outcomeUntil = 0;
   var actionKind = '';        // rôle actuel du grand bouton
-  var tools = ['', '', '', '']; // rôle actuel des quatre petits boutons
+  var tools = ['', ''];       // rôle actuel des deux outils du match
+  var options = ['', '', '']; // rôle actuel des trois cases de réglage
 
   document.documentElement.style.setProperty('--hold-ms', HOLD_MS + 'ms');
+
+  // Petits dessins au trait, dans la couleur du texte qui les porte.
+  var LINE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  var ICONS = {
+    recenter: LINE + '<circle cx="12" cy="12" r="5.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg>',
+    pause: LINE + '<path d="M8.5 5v14M15.5 5v14" stroke-width="3.2"/></svg>',
+    menu: LINE + '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>',
+    qr: LINE + '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5z" fill="currentColor" stroke="none"/><path d="M20 14v.5M14 20h.5"/></svg>'
+  };
+  // Raquette et balle : le dessin des moments où il n'y a rien à appuyer.
+  var RACKET = '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<g transform="rotate(38 60 60)"><ellipse cx="60" cy="42" rx="25" ry="31"/>' +
+    '<path d="M48 17v50M60 13v58M72 17v50M39 30h42M37 42h46M39 54h42" stroke-width="2" opacity="0.75"/>' +
+    '<path d="M51 71l6 15M69 71l-6 15"/><path d="M60 87v22" stroke-width="10"/></g>' +
+    '<circle cx="25" cy="31" r="8" fill="currentColor" stroke="none"/></svg>';
+  $('logo').innerHTML = RACKET;
+  artEl.innerHTML = RACKET;
+  $('inviteIcon').innerHTML = ICONS.qr;
 
   // Identifiant du téléphone : il lui rend sa place de joueur s'il se reconnecte.
   var clientId = '';
@@ -270,6 +343,10 @@
     send('p,' + performance.now().toFixed(1));
   }
 
+  function isPointOutcome() {
+    return !!outcome && (outcome.kind === 'won' || outcome.kind === 'lost');
+  }
+
   function onMessage(data) {
     if (data.charAt(0) === 'q') {
       var parts = data.split(',');
@@ -295,10 +372,12 @@
       render();
     } else if (data.indexOf('st|') === 0) {
       // st|écran|joueurs|place|camp|phase|sert|peut lancer|pause|niveau|jeux 0|jeux 1|points 0|points 1|
-      //    camp au service|fautes|nom camp 0|nom camp 1|places occupées|issue|main
+      //    camp au service|fautes|nom camp 0|nom camp 1|places occupées|issue|main|personnage|jeux gagnants
       var f = data.split('|');
       if (game && game.screen !== f[1]) {
         outcome = null; // autre écran : l'annonce précédente n'a plus lieu d'être
+      } else if (game && game.phase === 'PointOver' && f[5] !== 'PointOver' && isPointOutcome()) {
+        outcome = null; // point suivant : le résultat du précédent laisse la place à la consigne
       }
       game = {
         screen: f[1], players: parseInt(f[2], 10) || 1, slot: parseInt(f[3], 10), team: parseInt(f[4], 10),
@@ -406,7 +485,7 @@
   // ------------------------------------------------------------ Boutons
 
   function levelName(level) {
-    return level === 'Easy' ? 'facile' : (level === 'Hard' ? 'difficile' : 'normal');
+    return level === 'Easy' ? 'Facile' : (level === 'Hard' ? 'Difficile' : 'Normal');
   }
 
   /** Bouton à appui maintenu : l'action part quand la jauge est pleine. */
@@ -426,6 +505,7 @@
       timer = setTimeout(function () {
         timer = null;
         element.classList.remove('pressing');
+        if (getAction() !== action) { return; } // le bouton a changé de rôle pendant l'appui
         element.classList.add('done');
         setTimeout(function () { element.classList.remove('done'); }, 350);
         send('b,' + action);
@@ -437,8 +517,20 @@
     });
   }
 
-  [0, 1, 2, 3].forEach(function (index) {
+  [0, 1].forEach(function (index) {
     bindHold($('tool' + (index + 1)), function () { return tools[index]; });
+  });
+  [0, 1, 2].forEach(function (index) {
+    bindHold($('opt' + (index + 1)), function () { return options[index]; });
+  });
+
+  // « Inviter » : la télé montre le code à scanner. À l'accueil, personne ne swingue : un simple appui.
+  inviteEl.addEventListener('pointerdown', function (event) {
+    event.preventDefault();
+    send('b,qr');
+    beep(520, 780, 0.05, 0.2);
+    inviteEl.classList.add('done');
+    setTimeout(function () { inviteEl.classList.remove('done'); }, 250);
   });
 
   // Choix du personnage : les flèches, ou un glissement du doigt sur le portrait.
@@ -466,8 +558,8 @@
     var ring = team === 1 ? '#c4b0ff' : '#e0457b';
     var dark = 'rgba(0,0,0,0.16)';
     var o = '<svg viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg">';
-    o += '<circle cx="100" cy="112" r="98" fill="#31424b"/><circle cx="100" cy="112" r="98" fill="none" stroke="' + ring + '" stroke-width="6"/>';
-    o += '<clipPath id="rond"><circle cx="100" cy="112" r="95"/></clipPath><g clip-path="url(#rond)">';
+    o += '<circle cx="100" cy="112" r="96" fill="#31424b"/><circle cx="100" cy="112" r="95" fill="none" stroke="' + ring + '" stroke-width="6"/>';
+    o += '<clipPath id="rond"><circle cx="100" cy="112" r="92"/></clipPath><g clip-path="url(#rond)">';
     // Cheveux derrière la tête.
     if (k.style === 3) { o += '<path d="M48 92 Q44 30 100 30 Q156 30 152 92 L158 190 L42 190 Z" fill="' + k.hair + '"/>'; }
     if (k.style === 6) { o += '<path d="M46 92 Q44 30 100 30 Q156 30 154 92 L156 140 Q100 152 44 140 Z" fill="' + k.hair + '"/>'; }
@@ -534,81 +626,115 @@
 
   // ------------------------------------------------------------ Affichage
 
-  function setAction(kind, label, hint, className) {
+  function setText(element, text) {
+    if (element.textContent !== text) { element.textContent = text; }
+  }
+
+  /** Grand bouton : sans rôle, il disparaît et laisse la place au message. */
+  function setAction(kind, label, tall) {
     actionKind = kind;
-    actionEl.className = className || '';
-    actionLabel.innerHTML = '';
-    actionLabel.appendChild(document.createTextNode(label));
-    if (hint) {
-      var small = document.createElement('small');
-      small.textContent = hint;
-      actionLabel.appendChild(small);
-    }
+    actionEl.hidden = !kind;
+    actionEl.classList[tall ? 'add' : 'remove']('tall');
+    setText(actionLabel, label || '');
   }
 
-  function setMessage(title, detail, className) {
-    titleEl.textContent = title;
+  /** Message central. Dessin : 'idle' (raquette discrète), 'accent' (raquette en jaune) ou rien. */
+  function setMessage(title, detail, className, art, bigDetail) {
+    setText(titleEl, title);
     titleEl.className = className || '';
-    detailEl.textContent = detail || '';
+    setText(detailEl, detail || '');
+    detailEl.className = bigDetail ? 'big' : '';
+    artEl.hidden = !art;
+    artEl.className = art === 'accent' ? 'accent' : '';
   }
 
-  /** Rôle et libellé des quatre petits boutons ; une action vide cache le bouton. */
+  /** Rôle et libellé des deux outils ; une action vide cache le bouton, deux vides cachent la rangée. */
   function setTools(list) {
-    for (var i = 0; i < 4; i++) {
+    var any = false;
+    for (var i = 0; i < 2; i++) {
       var item = list[i] || ['', ''];
-      tools[i] = item[0];
-      $('tool' + (i + 1) + 'Label').textContent = item[1];
+      if (tools[i] !== item[0]) {
+        tools[i] = item[0];
+        $('tool' + (i + 1) + 'Icon').innerHTML = ICONS[item[0]] || '';
+      }
+      setText($('tool' + (i + 1) + 'Label'), item[1]);
       $('tool' + (i + 1)).style.display = item[0] ? '' : 'none';
+      any = any || !!item[0];
     }
+    toolsEl.hidden = !any;
+  }
+
+  /** Cases de réglage : [action, valeur, nom du réglage]. */
+  function setOptions(list) {
+    var any = false;
+    for (var i = 0; i < 3; i++) {
+      var item = list[i] || ['', '', ''];
+      options[i] = item[0];
+      setText($('opt' + (i + 1) + 'Value'), item[1]);
+      setText($('opt' + (i + 1) + 'Name'), item[2]);
+      $('opt' + (i + 1)).style.display = item[0] ? '' : 'none';
+      any = any || !!item[0];
+    }
+    optsEl.hidden = !any;
+  }
+
+  function setScreen(name) {
+    if (playEl.className !== name) { playEl.className = name; }
   }
 
   function render() {
     if (!started) { return; }
 
     var connected = socket && socket.readyState === 1;
-    linkEl.className = connected ? '' : 'error';
-    linkEl.textContent = connected ? (roundTrip >= 0 ? roundTrip.toFixed(0) + ' ms' : '') : 'Hors ligne';
+    linkEl.className = connected ? (roundTrip > SLOW_MS ? 'slow' : '') : 'error';
+    setText(linkEl, connected ? '' : 'Hors ligne');
 
-    seatEl.textContent = playerName || (slot >= 0 ? 'J' + (slot + 1) : '…');
+    setText(seatEl, playerName || (slot >= 0 ? 'J' + (slot + 1) : '…'));
     seatEl.className = game && game.team >= 0 ? 'team' + game.team : '';
 
     var menu = connected && game && game.screen === 'Menu' && slot >= 0;
-    playEl.className = menu ? 'lobby' : '';
     modesEl.hidden = !menu;
     skinEl.hidden = !menu;
-    dotsEl.hidden = !menu;
-    $('score').hidden = !connected || !game || game.screen === 'Menu';
+    inviteEl.hidden = !menu;
+    scoreEl.hidden = !connected || !game || game.screen !== 'Match';
 
     if (connected && slot === -1) {
+      setScreen('');
       setTools([]);
+      setOptions([]);
       setMessage('Complet', 'Quatre joueurs déjà.', 'bad');
-      setAction('', '', '', '');
+      setAction('');
       return;
     }
 
     if (!connected || !game) {
+      setScreen('');
       setTools([]);
-      setMessage(connected ? 'Connexion…' : 'Jeu introuvable', '', connected ? '' : 'bad');
-      setAction('', '', '', '');
+      setOptions([]);
+      setMessage(connected ? 'Connexion…' : 'Jeu introuvable', connected ? '' : 'Vérifie le Wi-Fi', connected ? '' : 'bad');
+      setAction('');
       return;
     }
 
     var mine = game.team;
     var playing = mine >= 0;
+    var me = playing ? mine : 0;    // camp montré en premier dans un score écrit en ligne
+    var them = 1 - me;
 
     for (var team = 0; team < 2; team++) {
-      $('games' + team).textContent = game.games[team];
-      $('points' + team).textContent = game.points[team];
-      $('name' + team).textContent = game.names[team] || ('Camp ' + (team + 1));
+      setText($('games' + team), game.games[team]);
+      setText($('points' + team), game.points[team]);
+      setText($('name' + team), game.names[team] || ('Camp ' + (team + 1)));
       $('row' + team).className = 'row' + (game.server === String(team) ? ' serving' : '') + (team === mine ? ' mine' : '');
     }
 
-    var hand = ['hand', game.hand === 'L' ? 'Gaucher' : 'Droitier'];
-    var level = ['level', 'Ordi : ' + levelName(game.level)];
-    var length = ['games', game.length + (game.length > 1 ? ' jeux gagnants' : ' jeu gagnant')];
+    var hand = ['hand', game.hand === 'L' ? 'Gaucher' : 'Droitier', 'main'];
+    var level = ['level', levelName(game.level), 'ordinateur'];
+    var length = ['games', String(game.length), game.length > 1 ? 'jeux gagnants' : 'jeu gagnant'];
 
     if (menu) {
-      // Accueil du jeu : son personnage, le nombre de joueurs, « Jouer ».
+      // Accueil du jeu : son personnage, le nombre de joueurs, les réglages, « Jouer ».
+      setScreen('lobby');
       Array.prototype.forEach.call(modesEl.querySelectorAll('button'), function (button) {
         button.className = parseInt(button.getAttribute('data-mode'), 10) === game.players ? 'on' : '';
       });
@@ -623,70 +749,91 @@
         for (var d = 0; d < skins.length; d++) { dots += d === shown ? '<i class="on"></i>' : '<i></i>'; }
         dotsEl.innerHTML = dots;
       }
-      setTools([length, level, hand]);
-      setAction('start', 'JOUER', '', 'live');
+      setTools([]);
+      setOptions([length, level, hand]);
+      setAction('start', 'JOUER');
       return;
     }
 
     if (game.screen === 'Results') {
-      setTools([['menu', 'Accueil'], level]);
-      var final = game.games[0] + ' – ' + game.games[1];
+      // Résultats : le verdict, le score vu de son camp, « Rejouer » puis « Accueil ».
+      setScreen('results');
+      setTools([['menu', 'Accueil']]);
+      setOptions([]);
+      var final = game.games[me] + ' – ' + game.games[them];
       if (game.outcome === '1') {
-        setMessage('Victoire !', final, 'good');
+        setMessage('Victoire !', final, 'good', '', true);
       } else if (game.outcome === '2') {
-        setMessage('Défaite', final, 'bad');
+        setMessage('Défaite', final, 'bad', '', true);
       } else {
-        setMessage('Terminé', final, 'accent');
+        setMessage('Terminé', final, 'accent', '', true);
       }
-      setAction('restart', 'REJOUER', '', 'live');
+      setAction('restart', 'REJOUER');
       return;
     }
 
     // Match en cours.
     var second = game.faults > 0 ? '2e balle' : '';
     if (game.paused) {
-      setTools([['recenter', 'Recentrer'], ['pause', 'Reprendre'], ['menu', 'Accueil'], hand]);
+      // Pause : les réglages, « Reprendre », et dessous de quoi quitter ou recentrer.
+      setScreen('paused');
+      setTools([['menu', 'Accueil'], ['recenter', 'Recentrer']]);
+      setOptions([level, hand]);
       setMessage('Pause', '', 'accent');
-      setAction('resume', 'REPRENDRE', '', 'live');
+      setAction('resume', 'REPRENDRE');
       return;
     }
 
-    setTools([['recenter', 'Recentrer'], ['pause', 'Pause'], level, hand]);
+    setScreen('match');
+    setTools([['recenter', 'Recentrer'], ['pause', 'Pause']]);
+    setOptions([]);
     if (!playing) {
-      setMessage('Prochaine partie', '', '');
-      setAction('', '', '', '');
+      setMessage('Prochaine partie', '', '', 'idle');
+      setAction('');
     } else if (game.phase === 'SetOver') {
-      showOutcomeOr('Terminé', game.games[0] + ' – ' + game.games[1]);
-      setAction('', '', '', '');
+      showOutcomeOr('Terminé', game.games[me] + ' – ' + game.games[them], true);
+      setAction('');
     } else if (game.phase === 'PreServe' && game.serving) {
-      showOutcomeOr('À toi de servir', second || 'Lève le téléphone');
       if (game.ready) {
-        setAction('toss', 'LANCER', '', 'live');
+        showOutcomeOr('À toi de servir', second || 'Lève le téléphone', false, '');
+        setAction('toss', 'LANCER', true);
       } else {
-        setAction('', '', '', '');
+        showOutcomeOr('À toi de servir', second);
+        setAction('');
       }
     } else if (game.phase === 'Toss' && game.serving) {
-      setMessage('Frappe !', '', 'accent');
-      setAction('', 'FRAPPE !', '', 'hit');
+      setMessage('Frappe !', '', 'accent', 'accent');
+      setAction('');
     } else if (game.phase === 'PreServe') {
-      showOutcomeOr(game.server === String(mine) ? 'Ton équipe sert' : 'Retour', second);
-      setAction('', '', '', '');
+      showOutcomeOr(game.server === String(mine) ? 'Ton partenaire sert' : 'Retour de service', second);
+      setAction('');
     } else if (game.phase === 'PointOver') {
-      showOutcomeOr('', '');
-      setAction('', '', '', '');
+      // Le résultat du point reste affiché jusqu'au point suivant ; à défaut, le score.
+      var fresh = game.points[0] === '0' && game.points[1] === '0';
+      if (fresh) {
+        showOutcomeOr(game.games[me] + ' – ' + game.games[them], 'Jeux', true);
+      } else {
+        showOutcomeOr(game.points[me] + ' – ' + game.points[them], '', true);
+      }
+      setAction('');
     } else {
       showOutcomeOr('Joue !', '');
-      setAction('', '', '', '');
+      setAction('');
     }
   }
 
-  /** Affiche l'annonce récente (point, faute…) si elle est encore d'actualité, sinon le texte par défaut. */
-  function showOutcomeOr(title, detail) {
-    if (outcome && performance.now() < outcomeUntil && outcome.title) {
+  /**
+   * Affiche l'annonce récente (point, faute…) si elle est encore d'actualité, sinon le texte par défaut.
+   * keep : le résultat d'un point reste tant que la phase dure, sans limite de temps.
+   */
+  function showOutcomeOr(title, detail, keep, art) {
+    if (art === undefined) { art = 'idle'; }
+    var current = outcome && outcome.title && (performance.now() < outcomeUntil || (keep && isPointOutcome()));
+    if (current) {
       var kind = outcome.kind === 'won' ? 'good' : (outcome.kind === 'lost' || outcome.kind === 'fault' ? 'bad' : 'accent');
-      setMessage(outcome.title, outcome.detail, kind);
+      setMessage(outcome.title, outcome.detail, kind, art);
     } else {
-      setMessage(title, detail, '');
+      setMessage(title, detail, '', art);
     }
   }
 

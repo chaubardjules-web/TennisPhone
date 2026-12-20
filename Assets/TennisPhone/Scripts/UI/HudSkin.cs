@@ -21,7 +21,8 @@ namespace TennisPhone
     /// Les couleurs viennent de Palette. Toutes les tailles sont en pixels de la référence de
     /// 720 px de haut ; aucun texte ne descend sous 18 px.
     /// Si une police est posée dans Resources/Fonts (Baloo2-Medium, Baloo2-SemiBold,
-    /// Baloo2-ExtraBold), elle est utilisée ; sinon la police par défaut d'Unity sert de repli.
+    /// Baloo2-ExtraBold), elle est utilisée ; sinon une police du PC (Franklin Gothic, à défaut
+    /// Bahnschrift), et en dernier repli la police par défaut d'Unity.
     /// </summary>
     public static class HudSkin
     {
@@ -32,6 +33,17 @@ namespace TennisPhone
         public static float Alpha = 1f;
 
         static readonly string[] FontNames = { "Fonts/Baloo2-Medium", "Fonts/Baloo2-SemiBold", "Fonts/Baloo2-ExtraBold" };
+
+        // Polices du PC, par graisse, de la préférée à la plus répandue. Elles ne sont pas livrées
+        // avec le jeu : Unity les lit dans Windows au lancement.
+        static readonly string[][] SystemFonts =
+        {
+            new[] { "Franklin Gothic Medium", "Bahnschrift", "Segoe UI" },
+            new[] { "Franklin Gothic Demi", "Franklin Gothic Medium", "Bahnschrift", "Segoe UI Bold" },
+            new[] { "Franklin Gothic Heavy", "Franklin Gothic Demi", "Bahnschrift", "Segoe UI Bold" },
+        };
+
+        static bool[] exactWeight;
         static readonly Dictionary<int, GUIStyle> Styles = new Dictionary<int, GUIStyle>();
         static readonly GUIContent Content = new GUIContent();
         static Font[] fonts;
@@ -43,6 +55,7 @@ namespace TennisPhone
         {
             Styles.Clear();
             fonts = null;
+            fade = null;
             Alpha = 1f;
         }
 
@@ -58,9 +71,32 @@ namespace TennisPhone
             if (fonts == null)
             {
                 fonts = new Font[FontNames.Length];
+                exactWeight = new bool[FontNames.Length];
+                var installed = new HashSet<string>(Font.GetOSInstalledFontNames());
                 for (int i = 0; i < fonts.Length; i++)
                 {
                     fonts[i] = Resources.Load<Font>(FontNames[i]);
+                    exactWeight[i] = fonts[i] != null;
+                    if (fonts[i] != null)
+                    {
+                        continue;
+                    }
+
+                    foreach (string name in SystemFonts[i])
+                    {
+                        if (installed.Contains(name))
+                        {
+                            fonts[i] = Font.CreateDynamicFontFromOSFont(name, 32);
+
+                            // Gardée d'une partie à l'autre : les styles de texte déjà créés s'en servent encore.
+                            fonts[i].hideFlags = HideFlags.HideAndDontSave;
+
+                            // La première police de la liste a déjà la bonne graisse ; les autres
+                            // sont épaissies par Unity.
+                            exactWeight[i] = name == SystemFonts[i][0];
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -79,7 +115,7 @@ namespace TennisPhone
             if (custom != null)
             {
                 style.font = custom;
-                style.fontStyle = FontStyle.Normal;
+                style.fontStyle = exactWeight[(int)font] || font == HudFont.Medium ? FontStyle.Normal : FontStyle.Bold;
             }
             else
             {
@@ -109,6 +145,36 @@ namespace TennisPhone
             color.a *= Alpha;
             GUI.DrawTexture(area, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, color, 0f,
                 Mathf.Min(radius, Mathf.Min(area.width, area.height) * 0.5f));
+        }
+
+        static Texture2D fade;
+
+        /// <summary>Dégradé vertical : cette couleur, transparente en haut et pleine en bas (ou l'inverse).</summary>
+        public static void Fade(Rect area, Color color, bool fullAtBottom)
+        {
+            if (Event.current.type != EventType.Repaint)
+            {
+                return;
+            }
+
+            if (fade == null)
+            {
+                fade = new Texture2D(1, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+                for (int y = 0; y < 64; y++)
+                {
+                    // Ligne 0 en bas de l'image : pleine en bas, transparente en haut, en courbe douce.
+                    float t = 1f - y / 63f;
+                    fade.SetPixel(0, y, new Color(1f, 1f, 1f, t * t * (3f - 2f * t)));
+                }
+
+                fade.Apply();
+            }
+
+            color.a *= Alpha;
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTextureWithTexCoords(area, fade, fullAtBottom ? new Rect(0f, 0f, 1f, 1f) : new Rect(0f, 1f, 1f, -1f));
+            GUI.color = previous;
         }
 
         /// <summary>Contour aux coins arrondis.</summary>

@@ -14,6 +14,7 @@ namespace TennisPhone
         readonly List<Vector2> uvs = new List<Vector2>();
         readonly List<Vector2> corners = new List<Vector2>();
         readonly List<Color> colors = new List<Color>();
+        readonly List<Vector4> tempers = new List<Vector4>();
         readonly List<int> triangles = new List<int>();
 
         public int Count => vertices.Count / 4;
@@ -25,6 +26,21 @@ namespace TennisPhone
         public void AddStanding(Vector3 foot, Vector3 facing, float width, float height, Rect uv, Color color)
         {
             Add(foot, facing, new Vector2(-width * 0.5f, 0f), new Vector2(width * 0.5f, height), uv, color);
+        }
+
+        /// <summary>
+        /// Spectateur animé par le shader « TennisPhone/Crowd » : comme une silhouette debout, avec
+        /// son tempérament. Un maillage ne mélange pas spectateurs et autres silhouettes.
+        /// </summary>
+        /// <param name="seed">Graine de son rythme, de 0 à 1.</param>
+        /// <param name="eager">Seuil d'enthousiasme, de 0 (se lève au moindre bruit) à 1 (reste assis).</param>
+        public void AddSpectator(Vector3 foot, Vector3 facing, float width, float height, Rect uv, Color color, float seed, float eager)
+        {
+            Add(foot, facing, new Vector2(-width * 0.5f, 0f), new Vector2(width * 0.5f, height), uv, color);
+            for (int i = 0; i < 4; i++)
+            {
+                tempers.Add(new Vector4(seed, eager, height, width * 0.5f));
+            }
         }
 
         /// <summary>Disque toujours face à la caméra (halo).</summary>
@@ -108,6 +124,11 @@ namespace TennisPhone
             mesh.SetUVs(0, uvs);
             mesh.SetUVs(1, corners);
             mesh.SetColors(colors);
+            if (tempers.Count == vertices.Count)
+            {
+                mesh.SetUVs(2, tempers);
+            }
+
             mesh.SetTriangles(triangles, 0);
             mesh.RecalculateBounds();
             Bounds bounds = mesh.bounds;

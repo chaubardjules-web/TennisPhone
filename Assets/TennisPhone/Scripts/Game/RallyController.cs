@@ -160,6 +160,18 @@ namespace TennisPhone
             GamesToWin = MatchLengths[(index + 1) % MatchLengths.Length];
         }
 
+        /// <summary>
+        /// Vrai tant que l'accueil montre les codes à scanner. Ils restent rangés tant que personne
+        /// ne les demande (touche Q, clic sur « Inviter », bouton d'un téléphone).
+        /// </summary>
+        public bool JoinVisible { get; private set; }
+
+        /// <summary>Montre ou range les codes à scanner de l'accueil.</summary>
+        public void ToggleJoin()
+        {
+            JoinVisible = !JoinVisible && screen == GameScreen.Menu;
+        }
+
         /// <summary>Mode démonstration : le jeu fait les gestes à la place des joueurs (touche T).</summary>
         public bool Demo
         {
@@ -628,6 +640,7 @@ namespace TennisPhone
         /// <summary>Lance le match dans le mode choisi.</summary>
         public void StartMatch()
         {
+            JoinVisible = false;
             screen = GameScreen.Match;
             CreateEngine();
             ScreenChanged?.Invoke();
@@ -760,6 +773,10 @@ namespace TennisPhone
                         CycleGames();
                     }
 
+                    break;
+                case "qr":
+                    // Un joueur invite ses voisins : la télé montre les codes à scanner.
+                    ToggleJoin();
                     break;
                 case "skip":
                     Skip();
@@ -900,6 +917,11 @@ namespace TennisPhone
                     if (Input.GetKeyDown(KeyCode.J))
                     {
                         CycleGames();
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.I))
+                    {
+                        ToggleJoin();
                     }
 
                     // Le PC a plusieurs réseaux : A donne aux téléphones l'adresse suivante.

@@ -61,7 +61,7 @@ namespace TennisPhone
         // Gros plan sur un joueur après un jeu gagné, avant le plan sur le public : on voit son
         // visage, la joie du vainqueur ou la déception du perdant.
         const float HeroShotDuration = 2.4f;
-        const float HeroShotFieldOfView = 27f;
+        const float HeroShotFieldOfView = 34f;
 
         // Cadrage en écran scindé : chaque moitié est plus haute que large, la caméra monte et s'ouvre.
         // Vues scindées. En double, la caméra recule pour montrer les deux partenaires ; en duel,
@@ -157,6 +157,9 @@ namespace TennisPhone
 
         int celebratingTeam = -1;
         float celebrationStart = -100f;
+
+        /// <summary>Durée de la célébration en cours : plus longue après un jeu, le temps du plan sur le joueur.</summary>
+        float celebrationLength = CelebrationDuration;
 
         /// <summary>Camp qui a gagné le dernier point, tant que la balle est morte ; -1 sinon.</summary>
         int lastWinner = -1;
@@ -561,6 +564,9 @@ namespace TennisPhone
             celebratingTeam = point.WinnerTeam;
             lastWinner = point.WinnerTeam;
             celebrationStart = Time.time;
+            celebrationLength = point.Result == ScoreEvent.Game && !rally.Attract
+                ? CrowdShotDelay + HeroShotDuration + 0.3f
+                : CelebrationDuration;
             heroPick++;
 
             if (point.Result != ScoreEvent.Point && !rally.Attract)
@@ -606,29 +612,43 @@ namespace TennisPhone
             float side = CrowdShotSide;
             float end = CrowdShotEnd(index);
             // Les tribunes du soir sont plus hautes et commencent au-dessus du mur de toile.
-            var position = Palette.Evening ? new Vector3(side * 2.4f, 2.5f, end * 10.5f) : new Vector3(side * 3.4f, 1.15f, end * 10.5f);
-            var target = Palette.Evening ? new Vector3(side * 11.6f, 3.2f, end * 4.6f) : new Vector3(side * 10.4f, 1.75f, end * 5.2f);
+            if (Palette.Evening)
+            {
+                // Le soir : un plan large qui longe la tribune, de biais, pour que les rangs glissent
+                // les uns devant les autres.
+                var from = new Vector3(side * 0.6f, 3.3f, end * (12.6f - 1.1f * elapsed));
+                var look = new Vector3(side * 12.4f, 3.5f, end * (3.4f - 1.5f * elapsed));
+                view.fieldOfView = CrowdShotFieldOfView;
+                view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(look - from));
+                return;
+            }
+
+            var position = new Vector3(side * 3.4f, 1.15f, end * 10.5f);
+            var target = new Vector3(side * 10.4f, 1.75f, end * 5.2f);
             Vector3 forward = (target - position).normalized;
             view.fieldOfView = CrowdShotFieldOfView;
             view.transform.SetPositionAndRotation(position + forward * (0.45f * elapsed), Quaternion.LookRotation(forward));
         }
 
         /// <summary>
-        /// Gros plan sur le visage d'un joueur : la caméra se place devant lui, un peu de côté, et
-        /// tourne doucement autour.
+        /// Plan sur un joueur après un jeu : la caméra se place devant lui, bas et un peu de côté, à
+        /// distance de plan américain (on voit le corps fêter le jeu, pas seulement le visage), et
+        /// tourne doucement autour de lui en se rapprochant.
         /// </summary>
         void PlaceHeroShot(Camera view, AthleteView athlete, float elapsed)
         {
             CharacterModel model = athlete.Model;
-            Vector3 face = model.FacePosition;
+            Vector3 feet = athlete.Athlete.Position;
+            feet.y = 0f;
             Vector3 forward = model.Root.forward;
             Vector3 right = model.Root.right;
 
-            // La caméra se met du côté d'où vient le soleil : le visage est éclairé.
+            // La caméra se met du côté d'où vient le soleil : le joueur est éclairé de face.
             float lit = sun != null && Vector3.Dot(sun.transform.forward, right) > 0f ? -1f : 1f;
-            float turn = Mathf.Deg2Rad * lit * (24f - 7f * elapsed);
-            Vector3 from = face + (forward * Mathf.Cos(turn) + right * Mathf.Sin(turn)) * 1.55f + Vector3.up * 0.02f;
-            Vector3 target = face - Vector3.up * 0.1f;
+            float turn = Mathf.Deg2Rad * lit * (32f - 9f * elapsed);
+            float distance = 4.5f - 0.16f * elapsed;
+            Vector3 from = feet + (forward * Mathf.Cos(turn) + right * Mathf.Sin(turn)) * distance + Vector3.up * 0.8f;
+            Vector3 target = feet + Vector3.up * 1.32f;
             view.fieldOfView = HeroShotFieldOfView;
             view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
         }
@@ -652,7 +672,7 @@ namespace TennisPhone
         const float LobbyZ = -4.6f;
         const float LobbyDistance = 7.2f;
         const float LobbyFieldOfView = 26f;
-        const float LobbyShift = 0.72f;
+        const float LobbyShift = 0f;
         const float LobbyPopDuration = 1.1f;
 
         readonly System.Collections.Generic.List<LobbyFigure> lobby = new System.Collections.Generic.List<LobbyFigure>();
@@ -717,10 +737,11 @@ namespace TennisPhone
             view.fieldOfView = LobbyFieldOfView;
             float sway = 0.12f * Mathf.Sin(Time.unscaledTime * 0.35f);
 
-            // À quatre, la caméra recule pour que tout le monde tienne à gauche du code à scanner.
+            // À quatre, la caméra recule pour que tout le monde tienne à l'écran. Elle vise bas : les
+            // pieds restent au-dessus des réglages du bas de l'écran.
             float reach = count == 4 ? 1.12f : 1f;
             var from = new Vector3(LobbyShift * reach + sway, 1.34f, LobbyZ - LobbyDistance * reach);
-            var target = new Vector3(LobbyShift * reach + sway * 0.4f, 0.93f * reach, LobbyZ);
+            var target = new Vector3(LobbyShift * reach + sway * 0.4f, 0.7f * reach, LobbyZ);
             view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
             foreach (Light light in faceLights)
             {
@@ -954,10 +975,12 @@ namespace TennisPhone
         void UpdateAthletes(MatchEngine engine, float deltaTime)
         {
             float celebration = celebratingTeam >= 0 ? Time.time - celebrationStart : float.MaxValue;
-            if (celebration > CelebrationDuration)
+            if (celebration > celebrationLength)
             {
                 celebratingTeam = -1;
             }
+
+            bool heroShot = crowdShotAt >= 0f && Time.time >= crowdShotAt && Time.time < crowdShotAt + HeroShotDuration;
 
             foreach (AthleteView view in athletes)
             {
@@ -972,8 +995,11 @@ namespace TennisPhone
                 // Le camp qui vient de marquer saute de joie, le bras levé ; l'autre baisse la tête.
                 bool happy = athlete.Team == celebratingTeam;
                 bool beaten = celebratingTeam >= 0 && !happy;
-                float fade = happy ? Mathf.Clamp01((CelebrationDuration - celebration) * 3f) : 0f;
-                float hop = happy ? 0.2f * fade * Mathf.Abs(Mathf.Sin(celebration * 7f + athlete.Index)) : 0f;
+                float fade = happy ? Mathf.Clamp01((celebrationLength - celebration) * 3f) : 0f;
+
+                // Trois ou quatre sauts de joie, puis il reste le poing levé, à peine sautillant.
+                float spring = Mathf.Lerp(1f, 0.28f, Mathf.InverseLerp(1.2f, 1.8f, celebration));
+                float hop = happy ? 0.2f * fade * spring * Mathf.Abs(Mathf.Sin(celebration * 7f + athlete.Index)) : 0f;
                 bool deadBall = engine.CurrentPhase == MatchEngine.Phase.PointOver || engine.CurrentPhase == MatchEngine.Phase.SetOver;
                 bool cheering = (happy || (deadBall && athlete.Team == lastWinner)) && lastWinner >= 0;
                 bool gloomy = beaten || (deadBall && lastWinner >= 0 && athlete.Team != lastWinner);
@@ -1019,7 +1045,15 @@ namespace TennisPhone
                     model.LookTarget = engine.Ball.Position;
                 }
 
-                model.LookWeight = Mathf.MoveTowards(model.LookWeight, watching ? 1f : 0f, deltaTime * 4f);
+                // Pendant le plan sur le joueur, le vainqueur regarde la caméra.
+                bool posing = heroShot && happy && !watching;
+                if (posing)
+                {
+                    int shown = rally.ViewCount == 2 && rally.ViewTeam(1) == athlete.Team ? 1 : 0;
+                    model.LookTarget = views[shown].transform.position;
+                }
+
+                model.LookWeight = Mathf.MoveTowards(model.LookWeight, watching || posing ? 1f : 0f, deltaTime * 4f);
 
                 // Frappe réussie : la balle était là au moment du geste, la raquette doit y être aussi.
                 // Si elle est hors de portée du bras, le joueur fait une fente vers elle, puis revient.
@@ -1199,9 +1233,11 @@ namespace TennisPhone
             else if (joy > 0f)
             {
                 // Joie : raquette et bras libre levés.
-                offset = Vector3.Lerp(offset, new Vector3(side * 0.4f, 1.92f, 0.05f * facing), joy);
+                // Raquette brandie ; le bras pompe, le poing libre aussi.
+                float pump = 0.5f + 0.5f * Mathf.Sin((float)now * 9.5f + athlete.Index);
+                offset = Vector3.Lerp(offset, new Vector3(side * 0.4f, 1.94f - 0.16f * pump, 0.05f * facing), joy);
                 pitch = Mathf.Lerp(pitch, -88f, joy);
-                freeLift = joy;
+                freeLift = joy * (0.7f + 0.3f * pump);
                 support = 1f - joy;
             }
             else if (sad > 0f)
