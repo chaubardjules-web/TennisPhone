@@ -404,6 +404,24 @@ namespace TennisPhone
             return material;
         }
 
+        /// <summary>Le public en volume (voir Court/CrowdBodies.cs). Null si le shader ou l'image manque.</summary>
+        public static Material NewCrowdBody(Texture crowd, Color tint, float cutoff, float turn)
+        {
+            Shader shader = Shader.Find("TennisPhone/CrowdBody");
+            if (shader == null || crowd == null)
+            {
+                return null;
+            }
+
+            var material = new Material(shader) { name = "Public en volume" };
+            material.SetTexture("_MainTex", crowd);
+            material.SetColor("_Tint", tint);
+            material.SetFloat("_Cutoff", cutoff);
+            material.SetFloat("_Turn", turn);
+            material.SetFloat("_HeadDrop", CrowdBodies.CheerHeadDrop / crowd.height);
+            return material;
+        }
+
         /// <summary>Halos de lumière, ajoutés à l'image.</summary>
         public static Material NewGlow(float intensity)
         {

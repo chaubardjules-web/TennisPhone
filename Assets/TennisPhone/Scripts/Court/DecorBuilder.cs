@@ -133,6 +133,12 @@ namespace TennisPhone
             crowd.SetFloat("_Saturation", 0.66f);
             crowd.SetFloat("_SeatedPart", SeatedPart);
             crowd.SetFloat("_CellHeight", 1f / CrowdRows);
+            Material crowdBody = Palette.NewCrowdBody(crowdImage, Palette.Hex(0xC9AE92), 0.35f, 0.45f);
+            if (crowdBody != null)
+            {
+                crowdBody.SetFloat("_Saturation", 0.66f);
+            }
+
 
             decor.LanternMaterials = new Material[0];
             decor.LanternColors = new Color[0];
@@ -143,7 +149,7 @@ namespace TennisPhone
             Material canvas = Palette.NewWorldTex(Palette.Hex(0x23624B), Textures.Canvas, 5f);
             var night = new NightParts
             {
-                Wood = wood, DarkWood = darkWood, Canvas = canvas, Seated = seated, Crowd = crowd,
+                Wood = wood, DarkWood = darkWood, Canvas = canvas, Seated = seated, Crowd = crowd, CrowdBody = crowdBody,
                 Stairs = Palette.NewWorldTex(Palette.Hex(0xE2B27C), Textures.Wood, 1f),
             };
 
@@ -317,6 +323,12 @@ namespace TennisPhone
         /// <summary>Nombre d'éclairs d'appareils photo visibles au même instant, au plus.</summary>
         const int FlashCount = 16;
 
+        /// <summary>
+        /// Vrai : le public est fait de petits corps en relief (CrowdBodies) ; faux : de silhouettes
+        /// plates tournées vers la caméra (SpriteMesh et shader « TennisPhone/Crowd »).
+        /// </summary>
+        public static bool CrowdInVolume = true;
+
         /// <summary>Ce que les tribunes de nuit partagent : matières et maillages communs.</summary>
         sealed class NightParts
         {
@@ -327,8 +339,11 @@ namespace TennisPhone
             /// <summary>Silhouettes fixes : arbitre, juges de ligne.</summary>
             public Material Seated;
 
-            /// <summary>Le public des tribunes, animé par son shader.</summary>
+            /// <summary>Le public des tribunes en silhouettes plates, animé par son shader.</summary>
             public Material Crowd;
+
+            /// <summary>Le public des tribunes en volume ; null si son shader manque : les silhouettes le remplacent.</summary>
+            public Material CrowdBody;
             public readonly SpriteMesh Rails = new SpriteMesh();
             public readonly SpriteMesh Bulbs = new SpriteMesh();
             public readonly SpriteMesh Lamps = new SpriteMesh();
@@ -360,10 +375,14 @@ namespace TennisPhone
             // Le public est découpé en tronçons le long de la tribune : ceux qui sont hors du
             // champ ne sont pas dessinés.
             var groups = new SpriteMesh[CrowdGroups];
+            var bodies = new CrowdBodies[CrowdGroups];
             for (int i = 0; i < CrowdGroups; i++)
             {
                 groups[i] = new SpriteMesh();
+                bodies[i] = new CrowdBodies();
             }
+
+            bool volume = CrowdInVolume && night.CrowdBody != null;
 
             int seats = Mathf.FloorToInt(length / SeatPitch) - 1;
             for (int tier = 0; tier < tiers; tier++)
@@ -405,6 +424,7 @@ namespace TennisPhone
                     int person = random.Next(CrowdColumns * CrowdRows);
                     var cell = new Rect((person % CrowdColumns) * CrowdCellWidth, (CrowdRows - 1 - person / CrowdColumns) / (float)CrowdRows,
                         CrowdCellWidth, 1f / CrowdRows);
+                    Rect plain = cell;
                     bool mirrored = random.Next(2) == 0;
                     if (mirrored)
                     {
@@ -419,7 +439,17 @@ namespace TennisPhone
                     float seed = (float)random.NextDouble();
                     float eager = 0.06f + 0.92f * (float)random.NextDouble();
                     int group = Mathf.Min(CrowdGroups - 1, seat * CrowdGroups / seats);
-                    groups[group].AddSpectator(foot, -outward, SpectatorWidth * size, SpectatorHeight * size, cell, color, seed, eager);
+                    if (volume)
+                    {
+                        // En volume, chacun est tourné à sa façon, de quelques degrés.
+                        Vector3 facing = Quaternion.Euler(0f, -12f + 24f * (float)random.NextDouble(), 0f) * -outward;
+                        bodies[group].Add(foot, facing, size, plain, mirrored, tone, seed, eager);
+                    }
+                    else
+                    {
+                        groups[group].AddSpectator(foot, -outward, SpectatorWidth * size, SpectatorHeight * size, cell, color, seed, eager);
+                    }
+
                     if ((seat * 7 + tier * 13) % 23 == 0)
                     {
                         // Un spectateur sur vingt-trois a un appareil photo.
@@ -443,6 +473,7 @@ namespace TennisPhone
             {
                 // Marge : un spectateur debout dépasse sa place en sautant.
                 groups[i].Build(parent, "Public " + (i + 1), night.Crowd, 2.4f);
+                bodies[i].Build(parent, "Public en volume " + (i + 1), night.CrowdBody);
             }
 
             // Mur de fond, puis la guirlande : des poteaux, un câble qui pend, une ampoule tous les 60 cm.
