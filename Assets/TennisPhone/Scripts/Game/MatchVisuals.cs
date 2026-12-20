@@ -659,6 +659,31 @@ namespace TennisPhone
             view.transform.SetPositionAndRotation(position + forward * (0.45f * elapsed), Quaternion.LookRotation(forward));
         }
 
+        // Profondeur de champ de chaque vue : distance du sujet, 0 quand tout doit être net.
+        readonly float[] focusOf = new float[2];
+        NightGrade[] grades;
+
+        /// <summary>Applique la mise au point de chaque vue à la finition de son image.</summary>
+        void ApplyFocus()
+        {
+            if (grades == null)
+            {
+                grades = new NightGrade[views.Length];
+                for (int i = 0; i < views.Length; i++)
+                {
+                    grades[i] = views[i].GetComponent<NightGrade>();
+                }
+            }
+
+            for (int i = 0; i < views.Length; i++)
+            {
+                if (grades[i] != null)
+                {
+                    grades[i].Focus = focusOf[i];
+                }
+            }
+        }
+
         /// <summary>Vrai pendant le plan du temps fort.</summary>
         bool BigPointShot => Time.unscaledTime - bigPointAt < BigPointDuration;
 
@@ -700,6 +725,7 @@ namespace TennisPhone
             Vector3 target = feet + Vector3.up * 1.36f;
             view.fieldOfView = 31f;
             view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
+            focusOf[System.Array.IndexOf(views, view)] = Vector3.Distance(from, target);
         }
 
         /// <summary>
@@ -723,6 +749,7 @@ namespace TennisPhone
             Vector3 target = feet + Vector3.up * 1.32f;
             view.fieldOfView = HeroShotFieldOfView;
             view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
+            focusOf[System.Array.IndexOf(views, view)] = Vector3.Distance(from, target);
         }
 
         // ---------------------------------------------------------------- Accueil
@@ -975,6 +1002,7 @@ namespace TennisPhone
             confetti.Update(deltaTime);
             crowdConfetti.Update(deltaTime);
             UpdateCameras(engine, deltaTime);
+            ApplyFocus();
         }
 
         void UpdateBall(MatchEngine engine, float deltaTime)
@@ -1327,11 +1355,12 @@ namespace TennisPhone
             }
             else if (poise > 0f)
             {
-                // Poing serré : la raquette basse le long du corps, le poing libre devant la poitrine,
+                // Poing serré : la raquette basse le long du corps, tête vers le sol, le poing libre devant la poitrine,
                 // secoué de petits coups secs.
                 float shake = Mathf.Abs(Mathf.Sin((float)now * 8f + athlete.Index));
-                offset = Vector3.Lerp(offset, new Vector3(side * 0.36f, 0.82f, 0.06f * facing), poise);
-                pitch = Mathf.Lerp(pitch, -12f, poise);
+                offset = Vector3.Lerp(offset, new Vector3(side * 0.44f, 0.76f, -0.02f * facing), poise);
+                pitch = Mathf.Lerp(pitch, 42f, poise);
+                yaw = Mathf.LerpAngle(yaw, YawFor(facing, side * 14f), poise);
                 freeLift = poise * (0.46f + 0.1f * shake);
                 support = 1f - poise;
             }
@@ -1398,6 +1427,10 @@ namespace TennisPhone
             }
 
             UpdateBigPoint(engine);
+            for (int i = 0; i < views.Length; i++)
+            {
+                focusOf[i] = 0f;
+            }
 
             // D'abord un gros plan sur le joueur de chaque vue, puis la tribune.
             bool heroShot = crowdShotAt >= 0f && Time.time >= crowdShotAt && Time.time < crowdShotAt + HeroShotDuration;

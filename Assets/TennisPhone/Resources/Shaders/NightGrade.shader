@@ -1,5 +1,6 @@
 // Finition de l'image du soir : éclat autour des lumières vives, coins assombris, ombres
-// bleutées et lumières dorées.
+// bleutées et lumières dorées. Sur les plans rapprochés, profondeur de champ : ce qui est derrière
+// le sujet devient flou (_FocusDistance > 0).
 Shader "Hidden/TennisPhone/NightGrade"
 {
     Properties
@@ -18,6 +19,10 @@ Shader "Hidden/TennisPhone/NightGrade"
         sampler2D _MainTex;
         float4 _MainTex_TexelSize;
         sampler2D _BloomTex;
+        sampler2D _SoftTex;
+        sampler2D_float _CameraDepthTexture;
+        float _FocusDistance;
+        float _FocusRange;
         float _Threshold;
         float _Bloom;
         float _Vignette;
@@ -35,6 +40,15 @@ Shader "Hidden/TennisPhone/NightGrade"
             o.pos = UnityObjectToClipPos(v.vertex);
             o.uv = v.texcoord;
             return o;
+        }
+
+        // Image réduite, telle quelle : départ de l'image floue.
+        fixed4 fragCopy(v2f i) : SV_Target
+        {
+            float2 d = _MainTex_TexelSize.xy;
+            float3 c = tex2D(_MainTex, i.uv + d * float2(-1, -1)).rgb + tex2D(_MainTex, i.uv + d * float2(1, -1)).rgb
+                + tex2D(_MainTex, i.uv + d * float2(-1, 1)).rgb + tex2D(_MainTex, i.uv + d * float2(1, 1)).rgb;
+            return fixed4(c * 0.25, 1.0);
         }
 
         // Ne garde que ce qui dépasse le seuil : les lampes, les ampoules, le blanc en pleine lumière.
@@ -92,6 +106,14 @@ Shader "Hidden/TennisPhone/NightGrade"
         fixed4 fragFinal(v2f i) : SV_Target
         {
             float3 c = Smoothed(i.uv);
+            if (_FocusDistance > 0.0)
+            {
+                // Plus un point est loin derrière le sujet, plus il prend l'image floue.
+                float depth = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, i.uv));
+                float blur = saturate((depth - _FocusDistance - 1.2) / _FocusRange);
+                c = lerp(c, tex2D(_SoftTex, i.uv).rgb, blur);
+            }
+
             c += tex2D(_BloomTex, i.uv).rgb * _Bloom;
 
             // Ombres légèrement bleues, lumières légèrement dorées, un peu de contraste.
@@ -117,6 +139,10 @@ Shader "Hidden/TennisPhone/NightGrade"
         Pass { CGPROGRAM
             #pragma vertex vert
             #pragma fragment fragFinal
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragCopy
             ENDCG }
     }
 }
