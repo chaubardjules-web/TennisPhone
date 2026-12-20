@@ -20,6 +20,17 @@ namespace TennisPhone
 
         static string folder;
 
+        /// <summary>Hauteur d'image la plus grande calculée par le jeu, en points.</summary>
+        const int MaxHeight = 1080;
+
+        static float nativeAspect = 16f / 9f;
+
+        /// <summary>Règle la hauteur de l'image calculée ; elle est agrandie à la taille de l'écran.</summary>
+        public static void SetHeight(int height)
+        {
+            Screen.SetResolution(Mathf.RoundToInt(height * nativeAspect / 2f) * 2, height, FullScreenMode.FullScreenWindow);
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void ReadCommandLine()
         {
@@ -28,6 +39,15 @@ namespace TennisPhone
             if (Application.isEditor)
             {
                 return;
+            }
+
+            // Jamais plus que du 1080p : sur une télé 4K, l'image est calculée en 1080p puis agrandie.
+            // La carte graphique du PC (une puce intégrée) ne tient pas 60 images par seconde au-delà.
+            Resolution native = Screen.currentResolution;
+            nativeAspect = native.height > 0 ? native.width / (float)native.height : 16f / 9f;
+            if (native.height > MaxHeight)
+            {
+                SetHeight(MaxHeight);
             }
 
             string[] arguments = Environment.GetCommandLineArgs();
@@ -41,6 +61,10 @@ namespace TennisPhone
 
             if (folder == null)
             {
+                // Partie normale : un garde-fou veille sur la fluidité.
+                var guard = new GameObject("Garde-fou de fluidité");
+                DontDestroyOnLoad(guard);
+                guard.AddComponent<FrameGuard>();
                 return;
             }
 
@@ -55,6 +79,12 @@ namespace TennisPhone
             Directory.CreateDirectory(folder);
             var report = new System.Text.StringBuilder();
             report.AppendLine("Ecran : " + Screen.width + " x " + Screen.height);
+
+            // L'essai mesure ce que le PC peut donner : la limite de l'écran (60 images par seconde)
+            // est levée, pour connaître la marge.
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            report.AppendLine("Rythme mesure sans la limite de l'ecran (marge au-dessus de 60).");
 
             yield return new WaitForSecondsRealtime(4f);
             yield return Capture("accueil");
@@ -91,6 +121,66 @@ namespace TennisPhone
         {
             ScreenCapture.CaptureScreenshot(Path.Combine(folder, name + ".png"));
             yield return new WaitForSecondsRealtime(1f);
+        }
+    }
+
+    /// <summary>
+    /// Garde-fou de fluidité du jeu construit : si le PC n'arrive pas à tenir le rythme pendant
+    /// plusieurs secondes (autre programme gourmand, mode économie d'énergie), l'image est calculée
+    /// un cran plus petit (900 puis 720 points de haut) et agrandie. Mieux vaut une image un peu
+    /// moins fine qu'un jeu qui saccade.
+    /// </summary>
+    public sealed class FrameGuard : MonoBehaviour
+    {
+        /// <summary>En dessous de ce rythme, le jeu est jugé trop lent.</summary>
+        const float SlowRate = 51f;
+
+        /// <summary>Durée de lenteur continue avant de réduire l'image.</summary>
+        const float Patience = 5f;
+
+        static readonly int[] Heights = { 900, 720 };
+
+        float smoothed = 60f;
+        float slowFor;
+        int step;
+
+        /// <summary>Hauteur d'image en cours après réduction ; 0 : aucune réduction.</summary>
+        public static int ReducedTo { get; private set; }
+
+        void Update()
+        {
+            // Le lancement (chargement, premières images) ne compte pas.
+            if (Time.realtimeSinceStartup < 12f || step >= Heights.Length || Screen.height <= Heights[Heights.Length - 1])
+            {
+                return;
+            }
+
+            float delta = Time.unscaledDeltaTime;
+            if (delta <= 0f || delta > 0.5f)
+            {
+                return;
+            }
+
+            smoothed = Mathf.Lerp(smoothed, 1f / delta, 0.05f);
+            slowFor = smoothed < SlowRate ? slowFor + delta : Mathf.Max(0f, slowFor - delta * 2f);
+            if (slowFor < Patience)
+            {
+                return;
+            }
+
+            while (step < Heights.Length && Heights[step] >= Screen.height)
+            {
+                step++;
+            }
+
+            if (step < Heights.Length)
+            {
+                ReducedTo = Heights[step];
+                Launch.SetHeight(Heights[step]);
+                step++;
+                slowFor = 0f;
+                smoothed = 60f;
+            }
         }
     }
 }

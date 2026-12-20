@@ -20,7 +20,7 @@ VARIANTES = {
     'c': dict(nom='peau brun fonce, cheveux noirs, short vert foret',
               peau=((112, 71, 48), 0.9), cheveux=((24, 22, 23), 0.85), short=((30, 84, 54), 1.0)),
     'd': dict(nom='peau claire rosee, cheveux blond sable, short bordeaux',
-              peau=((231, 177, 148), 0.8), cheveux=((198, 166, 118), 0.55), short=((116, 30, 48), 1.0)),
+              peau=((231, 177, 148), 0.8), cheveux=((198, 166, 118), 0.55), short=((116, 30, 48), 1.0), rasage=0.85),
     'e': dict(nom='peau brune, cheveux auburn fonce, short gris anthracite',
               peau=((160, 104, 68), 0.95), cheveux=((82, 40, 29), 0.9), short=((64, 66, 71), 0.9)),
 }
@@ -135,6 +135,7 @@ for k, tr in enumerate(ndi.find_objects(etiq), start=1):
     cy, cx = ndi.center_of_mass(etiq[tr] == k)
     trouves.append((cy + tr[0].start, cx + tr[1].start, max(np.sqrt(aire * 4 / np.pi), ww)))
 yeux = np.zeros((H, W), np.float32)
+machoire = np.zeros((H, W), np.float32)
 barbe = np.zeros((H, W), np.float32)      # bas du visage, sous une paire d'yeux : les poils y sont une barbe de trois jours
 visage = np.zeros((H, W), np.float32)     # des yeux au menton : aucun tissu, tout ce qui n'est pas un oeil est peau ou poil
 for cy, cx, diam in trouves:
@@ -151,6 +152,12 @@ for cy, cx, diam in trouves:
         yy, xx = np.mgrid[y0:y1, x0:x1]
         dans = marche(0.75, 0.95, (yy - ym) / ecart) * (1 - marche(1.8, 2.1, np.abs(xx - xm) / ecart)) * (1 - marche(3.1, 3.4, (yy - ym) / ecart))
         barbe[y0:y1, x0:x1] = np.maximum(barbe[y0:y1, x0:x1], dans)
+        # Mâchoire et cou, jusque sous les oreilles : l'ombre de barbe y est sombre comme des cheveux.
+        # Pour une variante rasée (cheveux clairs), cette zone revient à la peau ; la nuque garde ses cheveux.
+        ya, yb, xa, xb = int(max(ym + 1.5 * ecart, 0)), H, int(max(xm - 5.4 * ecart, 0)), int(min(xm + 5.4 * ecart, W))
+        yy, xx = np.mgrid[ya:yb, xa:xb]
+        dans = marche(1.6, 2.0, (yy - ym) / ecart) * (1 - marche(4.6, 5.3, np.abs(xx - xm) / ecart))
+        machoire[ya:yb, xa:xb] = np.maximum(machoire[ya:yb, xa:xb], dans)
         y0 = int(max(ym - 0.5 * ecart, 0))
         yy, xx = np.mgrid[y0:y1, x0:x1]
         dans = marche(-0.35, -0.15, (yy - ym) / ecart) * (1 - marche(2.3, 2.6, np.abs(xx - xm) / ecart)) * (1 - marche(2.3, 2.6, (yy - ym) / ecart))
@@ -160,6 +167,11 @@ print('yeux trouves :', [(int(x_), int(y_)) for y_, x_, _ in trouves])
 # elles suivent la couleur de la peau au lieu de rester grises.
 visage *= (1 - yeux) * carte_tete * (part[MARINE] < 0.05) * (1 - marche(0.78, 0.86, v))      # le bandeau, clair, reste un tissu
 barbe *= carte_tete
+machoire *= carte_tete
+# Sous le menton, le jeu montre le dessin de face (première carte de l'image, 890 points de large) :
+# sa barbe de trois jours compte aussi pour une variante rasée.
+FACE_W = 890
+machoire[:, :FACE_W] = np.maximum(machoire[:, :FACE_W], (zone_tete & ~carte_tete)[:, :FACE_W].astype(np.float32))
 part[CHAUD] += part[NEUTRE] * visage; part[NEUTRE] *= 1 - visage
 c_chaud = (visage[..., None] * img + (1 - visage[..., None]) * c_chaud).astype(np.float32)
 _, sc, vc = tsv(c_chaud)
@@ -221,7 +233,12 @@ rendu = Rendu(P, TRI, UV)
 blanc_base = np.maximum(blanc_du_jeu(img), blanc_du_jeu(lin(img)))
 for lettre, var in VARIANTES.items():
     res = img.copy()
-    for masque, couleur, cle in ((m_peau, c_peau, 'peau'), (m_cheveux, c_cheveux, 'cheveux'), (m_short, c_marine, 'short')):
+    # « rasage » : part de la barbe de trois jours rendue à la peau. Une barbe blonde, recolorée, ferait une
+    # tache jaune sur la mâchoire : le blond est rasé de près.
+    rase = var.get('rasage', 0.0) * np.maximum(barbe, machoire)
+    m_cheveux_v = m_cheveux * (1 - rase)
+    m_peau_v = m_peau + m_cheveux * rase
+    for masque, couleur, cle in ((m_peau_v, c_peau, 'peau'), (m_cheveux_v, c_cheveux, 'cheveux'), (m_short, c_marine, 'short')):
         cible, contraste = var[cle]
         res += masque[..., None] * (recolore(couleur, base[cle], cible, contraste, cle != 'short') - couleur)
     res = np.clip(res, 0, 1)
