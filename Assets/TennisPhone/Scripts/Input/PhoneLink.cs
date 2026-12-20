@@ -110,6 +110,21 @@ namespace TennisPhone
         /// <summary>Dernier message du serveur (connexion, déconnexion, erreur).</summary>
         public string LastMessage { get; private set; }
 
+        /// <summary>
+        /// Resserre les places des téléphones vers la place 1 (voir <see cref="PhoneServer.CompactSeats"/>).
+        /// À l'accueil seulement : une place vide n'y reste réservée que quelques secondes.
+        /// </summary>
+        public void CompactSeats()
+        {
+            server?.CompactSeats();
+        }
+
+        /// <summary>Durée pendant laquelle une place vide reste réservée à son joueur, en secondes.</summary>
+        public void SetSeatReserve(float seconds)
+        {
+            server?.SetSeatReserve(seconds * 1000.0);
+        }
+
         void OnEnable()
         {
             StartServer();

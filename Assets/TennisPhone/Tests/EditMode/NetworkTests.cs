@@ -272,6 +272,120 @@ namespace TennisPhone.Tests
         }
     }
 
+    public class SeatBookTests
+    {
+        static readonly System.Func<string, bool> Awake = phone => false;
+        static readonly System.Func<string, bool> Asleep = phone => true;
+
+        [Test]
+        public void NewPhones_FillSeatsInOrder()
+        {
+            var seats = new SeatBook<string>(4);
+            Assert.AreEqual(0, seats.Assign("a", "ida", "10.0.0.1", 0.0, Awake, out _));
+            Assert.AreEqual(1, seats.Assign("b", "idb", "10.0.0.2", 0.0, Awake, out _));
+            Assert.AreEqual(2, seats.Assign("c", "idc", "10.0.0.3", 0.0, Awake, out _));
+        }
+
+        [Test]
+        public void ReturningPhone_GetsItsSeatBack()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("a", "ida", "10.0.0.1", 0.0, Awake, out _);
+            seats.Assign("b", "idb", "10.0.0.2", 0.0, Awake, out _);
+            seats.Leave("a", 1000.0, false);
+            Assert.AreEqual(0, seats.Assign("a2", "ida", "10.0.0.9", 5000.0, Awake, out string replaced));
+            Assert.IsNull(replaced);
+        }
+
+        // Le cas du joueur : le même iPhone revient avec un autre identifiant (second onglet,
+        // navigation privée). Il doit reprendre la place 1, pas devenir « joueur 2 ».
+        [Test]
+        public void SamePhoneWithNewId_TakesOverItsSleepingTab()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("onglet1", "ida", "192.168.137.133", 0.0, Awake, out _);
+            Assert.AreEqual(0, seats.Assign("onglet2", "idb", "192.168.137.133", 2000.0, Asleep, out string replaced));
+            Assert.AreEqual("onglet1", replaced);
+            Assert.AreEqual("onglet2", seats.Holder(0));
+        }
+
+        [Test]
+        public void SamePhoneWithNewId_TakesItsEmptySeat()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("onglet1", "ida", "192.168.137.133", 0.0, Awake, out _);
+            seats.Leave("onglet1", 1000.0, false);
+            Assert.AreEqual(0, seats.Assign("onglet2", "idb", "192.168.137.133", 2000.0, Awake, out _));
+        }
+
+        // Deux téléphones actifs qui partagent une adresse (réseau qui les masque) restent deux joueurs.
+        [Test]
+        public void SameAddressButAwake_GetsAnotherSeat()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("a", "ida", "10.0.0.1", 0.0, Awake, out _);
+            Assert.AreEqual(1, seats.Assign("b", "idb", "10.0.0.1", 2000.0, Awake, out string replaced));
+            Assert.IsNull(replaced);
+        }
+
+        // Les faux téléphones d'essai tournent sur le PC : pas d'adresse, jamais confondus.
+        [Test]
+        public void NoAddress_NeverMatchesByAddress()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("a", "ida", null, 0.0, Asleep, out _);
+            Assert.AreEqual(1, seats.Assign("b", "idb", null, 2000.0, Asleep, out _));
+        }
+
+        [Test]
+        public void EmptySeat_IsReservedThenFreed()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("a", "ida", "10.0.0.1", 0.0, Awake, out _);
+            seats.Leave("a", 1000.0, false);
+
+            // Tout de suite après : la place 1 attend encore son joueur.
+            Assert.AreEqual(1, seats.Assign("b", "idb", "10.0.0.2", 2000.0, Awake, out _));
+            seats.Leave("b", 3000.0, true);
+
+            // Bien plus tard : elle est libre pour le suivant.
+            double later = 1000.0 + SeatBook<string>.DefaultReserveMs + 1.0;
+            Assert.AreEqual(0, seats.Assign("c", "idc", "10.0.0.3", later, Awake, out _));
+        }
+
+        [Test]
+        public void SeatsMoveDown_OnceALowerSeatIsFree()
+        {
+            var seats = new SeatBook<string>(4);
+            seats.Assign("a", "ida", "10.0.0.1", 0.0, Awake, out _);
+            seats.Assign("b", "idb", "10.0.0.2", 0.0, Awake, out _);
+            Assert.AreEqual(-1, seats.NextToMoveDown(500.0));
+
+            seats.Leave("a", 1000.0, false);
+            Assert.AreEqual(-1, seats.NextToMoveDown(2000.0), "la place 1 est encore réservée");
+
+            double later = 1000.0 + SeatBook<string>.DefaultReserveMs + 1.0;
+            Assert.AreEqual(1, seats.NextToMoveDown(later));
+
+            // Le jeu fait revenir ce téléphone : il oublie sa place et prend la première libre.
+            seats.Leave("b", later, true);
+            Assert.AreEqual(0, seats.Assign("b2", "idb", "10.0.0.2", later + 1000.0, Awake, out _));
+            Assert.AreEqual(-1, seats.NextToMoveDown(later + 2000.0));
+        }
+
+        [Test]
+        public void FullHouse_RefusesAFifthPhone()
+        {
+            var seats = new SeatBook<string>(4);
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.AreEqual(i, seats.Assign("p" + i, "id" + i, "10.0.0." + i, 0.0, Awake, out _));
+            }
+
+            Assert.AreEqual(-1, seats.Assign("p4", "id4", "10.0.0.4", 0.0, Awake, out _));
+        }
+    }
+
     public class AccessPointTests
     {
         [Test]

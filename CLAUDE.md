@@ -133,6 +133,7 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 ### Téléphones
 
 - La page manette (`Resources/controller.html`) demande un prénom, puis prend une place. Elle garde un identifiant dans le téléphone : s'il se reconnecte, il retrouve sa place.
+- **Règle des places** (`Net/SeatBook.cs`, testée seule) : un téléphone retrouve sa place par son identifiant ou, s'il en a changé (second onglet, navigation privée), par son adresse sur le réseau quand l'ancien onglet ne dit plus rien. Une place vide reste réservée à son joueur 4 s à l'accueil et 20 s pendant un match, puis elle se libère. À l'accueil, les téléphones se resserrent vers la place 1 (`PhoneServer.CompactSeats` : le téléphone est déconnecté, sa page revient dans la seconde et prend la place libre). Raison : en partie à 1 joueur, seule la place 1 joue ; le 2026-12-20, l'iPhone du joueur, connecté deux fois avec deux identifiants, s'est retrouvé « joueur 2 » et ne commandait plus rien.
 - Téléphone vers jeu : `j,<identifiant>`, `h,<navigateur>`, `m,…` (capteurs), `p,` et `s,` (horloge), `b,<action>`. Actions : `name:<prénom>`, `skin:<rang>`, `mode1`, `mode2`, `mode4`, `games` (longueur du match, à l'accueil), `qr` (montrer les codes QR sur la télé, bouton « Inviter »), `start`, `toss`, `recenter`, `hand`, `pause`, `level`, `skip`, `restart`, `menu`.
 - Jeu vers téléphone : `a,<place>` (-1 : partie complète), `sk|…` (les personnages), `st|…` (état : écran, nombre de joueurs, place, camp, phase, service, score, noms, main, personnage, jeux gagnants), `o|…` (annonces propres à ce joueur), `v,<ms>` (vibration), `q,…`.
 - Les boutons qui comptent (jouer, rejouer, petits boutons) demandent un appui maintenu, pour ne rien déclencher pendant un swing.
@@ -156,7 +157,7 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 
 ### Outils
 
-- 93 tests EditMode dans `Assets/TennisPhone/Tests/EditMode` (détecteur, physique, frappe, IA, score, lancer, moteur de match dans les trois modes, suivi webcam, phrases de l'arbitre, relecture des codes QR à toutes les tailles, code du Wi-Fi).
+- 102 tests EditMode dans `Assets/TennisPhone/Tests/EditMode` (détecteur, physique, frappe, IA, score, lancer, moteur de match dans les trois modes, suivi webcam, phrases de l'arbitre, relecture des codes QR à toutes les tailles, code du Wi-Fi, règle des places).
 - Menu `TennisPhone > Simuler des sets (equilibrage)` : tableau des sets simulés, dans la console.
 - Menu `TennisPhone > Simuler les frappes de l'adversaire` : taux de fautes de l'IA par niveau.
 - Menu `TennisPhone > Capture d'ecran du jeu` : image de la fenêtre Game dans `Temp/Captures`.
@@ -167,6 +168,8 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 - Les trois modes, l'accueil, la pause, les annonces, le plan sur le public et les résultats : captures d'écran du jeu en démonstration, dans l'éditeur et dans l'exécutable (rythme mesuré : voir « Fluidité »).
 - L'exécutable lancé normalement : il sert la manette et le certificat (même autorité que l'éditeur), et deux faux téléphones y ont joué un duel. Ces faux téléphones tournaient sur le PC lui-même.
 - Un vrai iPhone sur l'exécutable (2026-12-20) : le joueur a connecté son iPhone par le Wi-Fi créé par le PC (point d'accès sans fil mobile, adresse 192.168.137.1 choisie avec la touche `A`) et rapporte que tout fonctionne. Un seul téléphone ; l'essai n'a pas été observé depuis le PC.
+- Wi-Fi du PC et places, dans l'exécutable (2026-12-20) : lancé Wi-Fi éteint, le jeu l'allume, relance son serveur sur 192.168.137.1 et refait son certificat ; deux connexions du même appareil avec deux identifiants prennent toutes deux la place 1 ; un téléphone arrivé juste après le départ du joueur 1 passe de la place 2 à la place 1 en cinq secondes ; un faux téléphone joue ensuite un simple. Fait avec de faux téléphones lancés sur le PC.
+- Le journal du jeu lancé par le joueur (`%USERPROFILE%\AppData\LocalLow\DefaultCompany\Digital Open\Player.log`) ne se lit pas depuis les outils de la session, qui n'en voient que leur copie privée : le lire depuis le terminal du joueur.
 - Quatre téléphones : de faux téléphones (WebSocket) qui prennent une place, choisissent le mode, lancent la partie et rejouent de vrais gestes enregistrés sur l'iPhone. Places, prénoms, services, annonces par équipe et vibrations arrivent.
 - Jamais essayé avec de vraies personnes : la sensation de la difficulté, les volumes des sons, plusieurs vrais téléphones à la fois, un téléphone Android.
 

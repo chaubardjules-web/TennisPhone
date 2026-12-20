@@ -167,6 +167,14 @@ namespace TennisPhone
         public bool JoinVisible { get; private set; }
 
         /// <summary>Montre ou range les codes à scanner de l'accueil.</summary>
+        float compactTimer;
+
+        /// <summary>À l'accueil, une place vide reste réservée ce temps à son joueur, en secondes.</summary>
+        const float LobbySeatReserve = 4f;
+
+        /// <summary>Pendant un match, une place vide reste réservée ce temps à son joueur, en secondes.</summary>
+        const float MatchSeatReserve = 20f;
+
         public void ToggleJoin()
         {
             JoinVisible = !JoinVisible && screen == GameScreen.Menu;
@@ -648,6 +656,11 @@ namespace TennisPhone
         {
             JoinVisible = false;
             screen = GameScreen.Match;
+            if (link != null)
+            {
+                link.SetSeatReserve(MatchSeatReserve);
+            }
+
             CreateEngine();
             ScreenChanged?.Invoke();
         }
@@ -869,6 +882,16 @@ namespace TennisPhone
 
             if (screen == GameScreen.Menu)
             {
+                // À l'accueil, les téléphones se resserrent vers la place 1 : un joueur parti ne
+                // laisse pas de place fantôme devant celui qui reste.
+                compactTimer -= Time.unscaledDeltaTime;
+                if (compactTimer <= 0f && link != null)
+                {
+                    compactTimer = 1f;
+                    link.SetSeatReserve(LobbySeatReserve);
+                    link.CompactSeats();
+                }
+
                 // La démonstration derrière l'accueil ne s'arrête jamais : un set fini, un autre commence.
                 if (engine.CurrentPhase == MatchEngine.Phase.SetOver)
                 {
