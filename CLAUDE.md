@@ -164,7 +164,8 @@ Le joueur a validé deux images (`Design/propositions/B_stylise_personnage.png` 
 ### Ce qui a été vérifié, et comment
 
 - Les trois modes, l'accueil, la pause, les annonces, le plan sur le public et les résultats : captures d'écran du jeu en démonstration, dans l'éditeur et dans l'exécutable (rythme mesuré : voir « Fluidité »).
-- L'exécutable lancé normalement : il sert la manette et le certificat (même autorité que l'éditeur), et deux faux téléphones y ont joué un duel. Essayé depuis le PC lui-même, pas depuis un vrai téléphone.
+- L'exécutable lancé normalement : il sert la manette et le certificat (même autorité que l'éditeur), et deux faux téléphones y ont joué un duel. Ces faux téléphones tournaient sur le PC lui-même.
+- Un vrai iPhone sur l'exécutable (2026-12-20) : le joueur a connecté son iPhone par le Wi-Fi créé par le PC (point d'accès sans fil mobile, adresse 192.168.137.1 choisie avec la touche `A`) et rapporte que tout fonctionne. Un seul téléphone ; l'essai n'a pas été observé depuis le PC.
 - Quatre téléphones : de faux téléphones (WebSocket) qui prennent une place, choisissent le mode, lancent la partie et rejouent de vrais gestes enregistrés sur l'iPhone. Places, prénoms, services, annonces par équipe et vibrations arrivent.
 - Jamais essayé avec de vraies personnes : la sensation de la difficulté, les volumes des sons, plusieurs vrais téléphones à la fois, un téléphone Android.
 
