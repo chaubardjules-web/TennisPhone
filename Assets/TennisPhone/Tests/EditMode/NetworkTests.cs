@@ -147,5 +147,150 @@ namespace TennisPhone.Tests
         {
             Assert.Throws<System.ArgumentException>(() => QrCode.Encode(new string('a', QrCode.MaxBytes + 1)));
         }
+
+        // Un code doit se relire, quelle que soit sa taille : le code du Wi-Fi est plus long que
+        // celui de la manette et sort dans une version plus grande.
+        [TestCase("bonjour", 21)]
+        [TestCase("https://192.168.137.1:8443/", 25)]
+        [TestCase("WIFI:T:WPA;S:CHAUBY 9642;P:abcd1234;;", 29)]
+        [TestCase("WIFI:T:WPA;S:Un nom de reseau assez long;P:un-mot-de-passe-plutot-long;;", 33)]
+        [TestCase("WIFI:T:WPA;S:Un nom de reseau vraiment tres long 01;P:un-mot-de-passe-de-quarante-caracteres-00;;", 37)]
+        public void Encode_ReadsBack(string text, int size)
+        {
+            bool[,] modules = QrCode.Encode(text);
+            Assert.AreEqual(size, modules.GetLength(0));
+            Assert.AreEqual(text, Decode(modules));
+        }
+
+        // Lecture d'un code selon la norme (niveau de correction L, un seul bloc, mode octets),
+        // écrite sans rien reprendre de l'encodeur du jeu.
+        static string Decode(bool[,] modules)
+        {
+            int size = modules.GetLength(0);
+            int version = (size - 17) / 4;
+
+            // Les 15 bits de format, autour du repère en haut à gauche.
+            int format = 0;
+            for (int i = 0; i <= 5; i++)
+            {
+                format |= (modules[i, 8] ? 1 : 0) << i;
+            }
+
+            format |= (modules[7, 8] ? 1 : 0) << 6;
+            format |= (modules[8, 8] ? 1 : 0) << 7;
+            format |= (modules[8, 7] ? 1 : 0) << 8;
+            for (int i = 9; i < 15; i++)
+            {
+                format |= (modules[8, 14 - i] ? 1 : 0) << i;
+            }
+
+            format ^= 0x5412;
+            Assert.AreEqual(1, format >> 13, "niveau de correction L attendu");
+            int mask = (format >> 10) & 7;
+
+            // Modules qui ne portent pas de données.
+            var reserved = new bool[size, size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    bool finder = (x <= 8 && y <= 8) || (x >= size - 8 && y <= 8) || (x <= 8 && y >= size - 8);
+                    bool timing = x == 6 || y == 6;
+                    bool alignment = version >= 2 && Mathf.Abs(x - (size - 7)) <= 2 && Mathf.Abs(y - (size - 7)) <= 2;
+                    reserved[y, x] = finder || timing || alignment;
+                }
+            }
+
+            // Parcours en zigzag, deux colonnes à la fois, depuis le coin en bas à droite.
+            var bits = new System.Collections.Generic.List<bool>();
+            for (int right = size - 1; right >= 1; right -= 2)
+            {
+                if (right == 6)
+                {
+                    right = 5;
+                }
+
+                for (int vertical = 0; vertical < size; vertical++)
+                {
+                    for (int j = 0; j < 2; j++)
+                    {
+                        int x = right - j;
+                        bool upward = ((right + 1) & 2) == 0;
+                        int y = upward ? size - 1 - vertical : vertical;
+                        if (!reserved[y, x])
+                        {
+                            bits.Add(modules[y, x] ^ Masked(mask, x, y));
+                        }
+                    }
+                }
+            }
+
+            int position = 0;
+            System.Func<int, int> read = count =>
+            {
+                int value = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    value = (value << 1) | (bits[position++] ? 1 : 0);
+                }
+
+                return value;
+            };
+
+            Assert.AreEqual(4, read(4), "mode octets attendu");
+            int length = read(8);
+            var data = new byte[length];
+            for (int i = 0; i < length; i++)
+            {
+                data[i] = (byte)read(8);
+            }
+
+            return Encoding.UTF8.GetString(data);
+        }
+
+        static bool Masked(int mask, int x, int y)
+        {
+            switch (mask)
+            {
+                case 0:
+                    return (x + y) % 2 == 0;
+                case 1:
+                    return y % 2 == 0;
+                case 2:
+                    return x % 3 == 0;
+                case 3:
+                    return (x + y) % 3 == 0;
+                case 4:
+                    return (x / 3 + y / 2) % 2 == 0;
+                case 5:
+                    return x * y % 2 + x * y % 3 == 0;
+                case 6:
+                    return (x * y % 2 + x * y % 3) % 2 == 0;
+                default:
+                    return ((x + y) % 2 + x * y % 3) % 2 == 0;
+            }
+        }
+    }
+
+    public class AccessPointTests
+    {
+        [Test]
+        public void JoinCode_FollowsTheWifiFormat()
+        {
+            Assert.AreEqual("WIFI:T:WPA;S:CHAUBY 9642;P:abcd1234;;", AccessPoint.BuildJoinCode("CHAUBY 9642", "abcd1234"));
+        }
+
+        [Test]
+        public void JoinCode_EscapesSpecialCharacters()
+        {
+            Assert.AreEqual("WIFI:T:WPA;S:Chez moi\\; 2\\,4;P:a\\:b\\\\c\\\"d;;", AccessPoint.BuildJoinCode("Chez moi; 2,4", "a:b\\c\"d"));
+        }
+
+        [Test]
+        public void JoinCode_NeedsNameAndPassword()
+        {
+            Assert.IsNull(AccessPoint.BuildJoinCode(null, "abcd1234"));
+            Assert.IsNull(AccessPoint.BuildJoinCode("CHAUBY 9642", string.Empty));
+        }
     }
 }

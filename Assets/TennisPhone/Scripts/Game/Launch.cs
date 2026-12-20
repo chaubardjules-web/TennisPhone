@@ -21,6 +21,9 @@ namespace TennisPhone
         /// </summary>
         public const string LightCrowdOption = "-public-leger";
 
+        /// <summary>Option : le jeu ne touche pas au Wi-Fi du PC (ni allumage, ni code QR du Wi-Fi).</summary>
+        public const string NoAccessPointOption = "-sans-wifi";
+
         /// <summary>Temps (s) laissé à chaque match avant son image.</summary>
         const float MatchSeconds = 9f;
 
@@ -61,6 +64,8 @@ namespace TennisPhone
             {
                 DecorBuilder.CrowdInVolume = false;
             }
+
+            AccessPoint.Disabled = Array.IndexOf(arguments, NoAccessPointOption) >= 0;
 
             for (int i = 0; i < arguments.Length - 1; i++)
             {

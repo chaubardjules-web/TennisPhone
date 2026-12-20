@@ -35,6 +35,8 @@ namespace TennisPhone
         string controllerQrUrl;
         Texture2D setupQr;
         string setupQrUrl;
+        Texture2D wifiQr;
+        string wifiQrCode;
 
         // Annonces : une à la fois, les suivantes attendent leur tour.
         readonly List<Announcement> queue = new List<Announcement>();
@@ -631,6 +633,15 @@ namespace TennisPhone
             string setup = link != null ? link.OnboardingUrl : null;
             bool hasSetup = !string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(setup);
 
+            // Le PC a allumé son propre Wi-Fi : trois codes, dans l'ordre où un nouveau joueur
+            // les scanne (le Wi-Fi, le certificat la première fois, la manette).
+            Texture2D wifi = hasSetup ? WifiQrTexture(AccessPoint.JoinCode) : null;
+            if (wifi != null)
+            {
+                DrawJoinSteps(url, setup, wifi);
+                return;
+            }
+
             HudSkin.Panel(new Rect(0f, 0f, width, ReferenceHeight), Palette.WithAlpha(Palette.Encre, 0.74f), 0f);
             var card = new Rect(width * 0.5f - 330f, ReferenceHeight * 0.5f - 200f, 660f, 400f);
             HudSkin.Panel(card, Palette.WithAlpha(Palette.Ardoise, 0.98f), 30f);
@@ -674,6 +685,84 @@ namespace TennisPhone
                 HudSkin.Label(new Rect(first.xMax + 14f, first.y + 80f, columnWidth - first.width - 14f, 24f), "d'abord",
                     HudSkin.Text(HudFont.Medium, 16, TextAnchor.MiddleLeft), Palette.GrisClair);
             }
+        }
+
+        /// <summary>Le panneau « Inviter » quand le PC offre son propre Wi-Fi : trois codes numérotés.</summary>
+        void DrawJoinSteps(string url, string setup, Texture2D wifi)
+        {
+            const float tile = 270f;
+            const float gap = 40f;
+            const float margin = 44f;
+            float cardWidth = margin * 2f + tile * 3f + gap * 2f;
+
+            HudSkin.Panel(new Rect(0f, 0f, width, ReferenceHeight), Palette.WithAlpha(Palette.Encre, 0.74f), 0f);
+            var card = new Rect(width * 0.5f - cardWidth * 0.5f, ReferenceHeight * 0.5f - 258f, cardWidth, 516f);
+            HudSkin.Panel(card, Palette.WithAlpha(Palette.Ardoise, 0.98f), 30f);
+
+            GUIStyle title = HudSkin.Text(HudFont.ExtraBold, 38, TextAnchor.MiddleLeft);
+            float first = HudSkin.Measure("REJOINS ", title).x;
+            HudSkin.Label(new Rect(card.x + margin, card.y + 32f, first + 4f, 44f), "REJOINS", title, Palette.Moutarde);
+            HudSkin.Label(new Rect(card.x + margin + first, card.y + 32f, 400f, 44f), "LA PARTIE", title, Palette.Creme);
+
+            string address = url.Replace("https://", string.Empty).TrimEnd('/');
+            if (link != null && link.Addresses.Count > 1)
+            {
+                // Plusieurs réseaux sur ce PC : la touche A passe au suivant.
+                address += "   A : " + (link.AddressIndex + 1) + "/" + link.Addresses.Count;
+            }
+
+            float top = card.y + 106f;
+            float left = card.x + margin;
+            DrawJoinStep(new Rect(left, top, tile, tile), 1, "WI-FI", AccessPoint.Name, wifi);
+            DrawJoinStep(new Rect(left + tile + gap, top, tile, tile), 2, "1RE FOIS ?", "Une seule fois par téléphone", SetupQrTexture(setup));
+            DrawJoinStep(new Rect(left + (tile + gap) * 2f, top, tile, tile), 3, "LA MANETTE", address, QrTexture(url));
+        }
+
+        // Une étape du panneau « Inviter » : son numéro, son nom, son code, et une ligne dessous.
+        void DrawJoinStep(Rect area, int number, string label, string caption, Texture2D code)
+        {
+            HudSkin.Panel(new Rect(area.x, area.y, 40f, 40f), Palette.Moutarde, 20f);
+            HudSkin.Label(new Rect(area.x, area.y, 40f, 40f), number.ToString(),
+                HudSkin.Text(HudFont.ExtraBold, 23, TextAnchor.MiddleCenter), Palette.Encre);
+            HudSkin.Label(new Rect(area.x + 52f, area.y, area.width - 52f, 40f), label,
+                HudSkin.Text(HudFont.ExtraBold, 24, TextAnchor.MiddleLeft), Palette.Creme);
+
+            var tile = new Rect(area.x, area.y + 54f, area.width, area.height);
+            HudSkin.Panel(tile, Palette.Blanc, 16f);
+            GUI.DrawTexture(new Rect(tile.x + 13f, tile.y + 13f, tile.width - 26f, tile.height - 26f), code,
+                ScaleMode.ScaleToFit, false);
+
+            HudSkin.Label(new Rect(area.x, tile.yMax + 12f, area.width, 24f), caption ?? string.Empty,
+                HudSkin.Text(HudFont.Medium, 16, TextAnchor.MiddleLeft), Palette.GrisClair);
+        }
+
+        /// <summary>Code QR qui fait rejoindre le Wi-Fi du PC. Null s'il n'y en a pas ou s'il ne tient pas dans un code.</summary>
+        Texture2D WifiQrTexture(string code)
+        {
+            if (wifiQrCode != code)
+            {
+                if (wifiQr != null)
+                {
+                    Destroy(wifiQr);
+                    wifiQr = null;
+                }
+
+                wifiQrCode = code;
+                if (!string.IsNullOrEmpty(code))
+                {
+                    try
+                    {
+                        wifiQr = SensorDebugScreen.BuildQrTexture(code);
+                    }
+                    catch (System.ArgumentException)
+                    {
+                        // Nom et mot de passe trop longs pour un code : le panneau reste à deux codes.
+                        wifiQr = null;
+                    }
+                }
+            }
+
+            return wifiQr;
         }
 
         static string LevelName(AiDifficulty difficulty)

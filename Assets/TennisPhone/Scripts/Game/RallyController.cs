@@ -170,6 +170,12 @@ namespace TennisPhone
         public void ToggleJoin()
         {
             JoinVisible = !JoinVisible && screen == GameScreen.Menu;
+            if (JoinVisible)
+            {
+                // Windows éteint son point d'accès quand personne n'y est connecté : on le rallume
+                // au moment où quelqu'un veut rejoindre la partie.
+                PhoneLink.EnsureAccessPoint();
+            }
         }
 
         /// <summary>Mode démonstration : le jeu fait les gestes à la place des joueurs (touche T).</summary>

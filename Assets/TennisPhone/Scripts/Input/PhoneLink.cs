@@ -113,6 +113,50 @@ namespace TennisPhone
         void OnEnable()
         {
             StartServer();
+            seenAccessPoint = AccessPoint.Version;
+            EnsureAccessPoint();
+        }
+
+        int seenAccessPoint;
+
+        /// <summary>
+        /// Allume le Wi-Fi du PC s'il est éteint et relit son nom (voir <see cref="AccessPoint"/>).
+        /// Dans l'éditeur, il est seulement lu : lancer la scène ne change pas le réseau du PC.
+        /// </summary>
+        public static void EnsureAccessPoint()
+        {
+            if (!Offline)
+            {
+                AccessPoint.Ensure(!Application.isEditor);
+            }
+        }
+
+        // Le Wi-Fi du PC vient d'être lu : s'il a changé les adresses du PC (il vient de s'allumer),
+        // le serveur repart sur la nouvelle liste, l'adresse de ce Wi-Fi en tête.
+        void OnAccessPointRead()
+        {
+            string problem = AccessPoint.Error;
+            Debug.Log("[TennisPhone] Wi-Fi du PC : " + (AccessPoint.On ? "allumé (" + AccessPoint.Name + ")" : "éteint")
+                + (problem != null ? " | " + problem : string.Empty));
+
+            if (Offline)
+            {
+                return;
+            }
+
+            List<string> current = LanAddress.GetLanIPv4();
+            bool same = current.Count == addresses.Count;
+            for (int i = 0; same && i < current.Count; i++)
+            {
+                same = current[i] == addresses[i];
+            }
+
+            if (!same)
+            {
+                addressIndex = 0;
+                StopServer();
+                StartServer();
+            }
         }
 
         void OnDisable()
@@ -242,6 +286,13 @@ namespace TennisPhone
 
         void Update()
         {
+            int accessPoint = AccessPoint.Version;
+            if (accessPoint != seenAccessPoint)
+            {
+                seenAccessPoint = accessPoint;
+                OnAccessPointRead();
+            }
+
             if (server == null)
             {
                 return;
