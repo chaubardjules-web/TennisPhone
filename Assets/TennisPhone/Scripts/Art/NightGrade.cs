@@ -66,7 +66,12 @@ namespace TennisPhone
             }
 
             focus = Focus > 0f ? (focus > 0f ? Mathf.Lerp(focus, Focus, 0.2f) : Focus) : 0f;
-            view.depthTextureMode = focus > 0f ? DepthTextureMode.Depth : DepthTextureMode.None;
+            if (focus > 0f)
+            {
+                // La profondeur de l'image est demandée au premier plan rapproché, puis gardée.
+                view.depthTextureMode |= DepthTextureMode.Depth;
+            }
+
             material.SetFloat("_FocusDistance", focus);
             material.SetFloat("_FocusRange", Mathf.Max(0.5f, FocusRange));
             RenderTexture soft = null;

@@ -112,6 +112,12 @@ Shader "TennisPhone/CrowdBody"
                     + facing * local.z;
                 o.pos = mul(UNITY_MATRIX_VP, float4(world, 1.0));
 
+                // Bras le long du corps : caché par le buste, il n'est pas dessiné du tout.
+                if (isArm * step(raise, 0.02) > 0.5)
+                {
+                    o.pos = float4(0.0, 0.0, -10.0, 1.0);
+                }
+
                 // Debout, le buste et la tête prennent l'image « bras levés » (moitié haute).
                 float cheerUv = up * (1.0 - isArm);
                 o.uv = v.uv + float2(0.0, cheerUv * (0.5 - _HeadDrop * isHead));

@@ -15,6 +15,12 @@ namespace TennisPhone
     {
         const string Option = "-essai";
 
+        /// <summary>
+        /// Option de secours : le public en silhouettes plates, plus léger que le public en volume
+        /// (environ un quart d'images par seconde en plus sur la puce intégrée du PC).
+        /// </summary>
+        public const string LightCrowdOption = "-public-leger";
+
         /// <summary>Temps (s) laissé à chaque match avant son image.</summary>
         const float MatchSeconds = 9f;
 
@@ -51,6 +57,11 @@ namespace TennisPhone
             }
 
             string[] arguments = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(arguments, LightCrowdOption) >= 0)
+            {
+                DecorBuilder.CrowdInVolume = false;
+            }
+
             for (int i = 0; i < arguments.Length - 1; i++)
             {
                 if (arguments[i] == Option)
@@ -79,6 +90,7 @@ namespace TennisPhone
             Directory.CreateDirectory(folder);
             var report = new System.Text.StringBuilder();
             report.AppendLine("Ecran : " + Screen.width + " x " + Screen.height);
+            report.AppendLine("Public : " + (DecorBuilder.CrowdInVolume ? "en volume" : "silhouettes plates"));
 
             // L'essai mesure ce que le PC peut donner : la limite de l'écran (60 images par seconde)
             // est levée, pour connaître la marge.
@@ -88,6 +100,7 @@ namespace TennisPhone
 
             yield return new WaitForSecondsRealtime(4f);
             yield return Capture("accueil");
+            SaveGrassMap();
 
             RallyController rally = FindAnyObjectByType<RallyController>();
             if (rally == null)
@@ -115,6 +128,31 @@ namespace TennisPhone
 
             File.WriteAllText(Path.Combine(folder, "essai.txt"), report.ToString());
             Application.Quit();
+        }
+
+        /// <summary>
+        /// Image de contrôle de la carte du gazon (« carte_gazon.png ») : elle doit être verte sur
+        /// toute sa hauteur. Une carte à moitié noire donne un court à moitié noir.
+        /// </summary>
+        static void SaveGrassMap()
+        {
+            RenderTexture map = Palette.GrassMap;
+            if (map == null)
+            {
+                return;
+            }
+
+            RenderTexture small = RenderTexture.GetTemporary(256, 512, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(map, small);
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = small;
+            var image = new Texture2D(256, 512, TextureFormat.RGB24, false);
+            image.ReadPixels(new Rect(0f, 0f, 256f, 512f), 0, 0);
+            image.Apply();
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(small);
+            File.WriteAllBytes(Path.Combine(folder, "carte_gazon.png"), image.EncodeToPNG());
+            Destroy(image);
         }
 
         static IEnumerator Capture(string name)

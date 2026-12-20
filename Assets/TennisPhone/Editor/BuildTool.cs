@@ -62,6 +62,11 @@ namespace TennisPhone.EditorTools
             if (summary.result == BuildResult.Succeeded)
             {
                 text.AppendLine(CopyCertificates());
+
+                // Lancement de secours, à côté du jeu : le même jeu, public en silhouettes plates.
+                File.WriteAllText(
+                    Path.Combine(BuildFolder, "DigitalOpen - public leger.bat"),
+                    "@echo off\r\nstart \"\" \"%~dp0DigitalOpen.exe\" " + Launch.LightCrowdOption + "\r\n");
             }
 
             File.WriteAllText(ResultPath, text.ToString());

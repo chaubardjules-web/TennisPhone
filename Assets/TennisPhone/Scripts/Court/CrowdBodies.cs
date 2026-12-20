@@ -127,7 +127,7 @@ namespace TennisPhone
         /// <summary>Buste : un panneau bombé vers l'avant, du siège aux épaules.</summary>
         void Torso()
         {
-            const int columns = 6;
+            const int columns = 4;
             const float bulge = 0.1f;
             var top = new int[columns + 1];
             var bottom = new int[columns + 1];
@@ -151,8 +151,8 @@ namespace TennisPhone
         /// <summary>Tête : un demi-ovoïde en avant du buste, qui porte le visage et les cheveux.</summary>
         void Head()
         {
-            const int columns = 5;
-            const int rows = 5;
+            const int columns = 4;
+            const int rows = 4;
             const float depth = 0.085f;
             var grid = new int[columns + 1, rows + 1];
             for (int i = 0; i <= columns; i++)
@@ -188,7 +188,7 @@ namespace TennisPhone
         /// <param name="side">-1 : bras de gauche dans l'image ; +1 : bras de droite.</param>
         void Arm(float side)
         {
-            const int segments = 3;
+            const int segments = 2;
             float shoulderX = side < 0f ? ArmShoulderX : CellWidth - ArmShoulderX;
             float stripX = side < 0f ? ArmStripX : CellWidth - ArmStripX;
             Vector3 pivot = Flat(shoulderX, ArmShoulderY) + Vector3.forward * (0.02f * scale);

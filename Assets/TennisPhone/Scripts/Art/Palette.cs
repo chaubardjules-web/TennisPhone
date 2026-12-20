@@ -290,6 +290,9 @@ namespace TennisPhone
 
         static Material grassShell;
         static RenderTexture grassMap;
+        static Rect grassArea;
+        static int grassBakedFor;
+        static int grassBakes;
 
         /// <summary>
         /// Calcule la carte du gazon du soir (couleur et usure de tout le sol) et la donne aux
@@ -310,23 +313,74 @@ namespace TennisPhone
                 {
                     name = "Carte du gazon",
                     useMipMap = true,
-                    autoGenerateMips = true,
+                    autoGenerateMips = false,
                     wrapMode = TextureWrapMode.Clamp,
                     filterMode = FilterMode.Trilinear,
                     anisoLevel = 8,
                 };
             }
 
+            grassMap.Create();
+            grassArea = area;
+            grassBakedFor = Screen.width * 10000 + Screen.height;
+            grassBakes++;
+
             var bake = new Material(shader);
             bake.SetColor("_ColorA", Court);
             bake.SetColor("_ColorB", CourtStripe);
             bake.SetTexture("_Grain", Textures.Grain);
             bake.SetVector("_BakeRect", new Vector4(area.x, area.y, area.width, area.height));
-            Graphics.Blit(null, grassMap, bake);
+
+            // Dessin sur toute la carte, zone de dessin posée à la main : dans l'exécutable, la
+            // carte (plus haute que l'écran) n'était remplie que sur la hauteur de l'écran, et la
+            // moitié du court sortait noire.
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = grassMap;
+            GL.PushMatrix();
+            GL.LoadOrtho();
+            GL.Viewport(new Rect(0f, 0f, grassMap.width, grassMap.height));
+            bake.SetPass(0);
+            GL.Begin(GL.QUADS);
+            GL.TexCoord2(0f, 0f);
+            GL.Vertex3(0f, 0f, 0f);
+            GL.TexCoord2(0f, 1f);
+            GL.Vertex3(0f, 1f, 0f);
+            GL.TexCoord2(1f, 1f);
+            GL.Vertex3(1f, 1f, 0f);
+            GL.TexCoord2(1f, 0f);
+            GL.Vertex3(1f, 0f, 0f);
+            GL.End();
+            GL.PopMatrix();
+            RenderTexture.active = previous;
+            grassMap.GenerateMips();
+
             Object.Destroy(bake);
             Shader.SetGlobalTexture("_GrassMap", grassMap);
             Shader.SetGlobalVector("_GrassMapRect", new Vector4(area.x, area.y, area.width, area.height));
         }
+
+        /// <summary>
+        /// À appeler à chaque image : recalcule la carte du gazon si la carte graphique l'a perdue,
+        /// si la taille de l'écran a changé, et une fois de plus après les premières images.
+        /// </summary>
+        public static void KeepGrass()
+        {
+            if (grassMap == null)
+            {
+                return;
+            }
+
+            bool lost = !grassMap.IsCreated();
+            bool resized = grassBakedFor != Screen.width * 10000 + Screen.height;
+            bool settle = grassBakes == 1 && Time.frameCount > 5;
+            if (lost || resized || settle)
+            {
+                BakeGrass(grassArea);
+            }
+        }
+
+        /// <summary>La carte du gazon, pour l'essai automatique (image de contrôle). Null si elle n'existe pas.</summary>
+        public static RenderTexture GrassMap => grassMap;
 
 
         /// <summary>Brins d'herbe en relief, posés en couches au-dessus du gazon du soir. Null si le shader manque.</summary>

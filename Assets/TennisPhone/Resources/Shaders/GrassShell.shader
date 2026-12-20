@@ -36,6 +36,8 @@ Shader "TennisPhone/GrassShell"
             sampler2D _Blades;
             float _BladeScale;
             float _Range;
+            float4 _GrassAmbient;
+            float4 _GrassSun;
 
             struct appdata
             {
@@ -49,9 +51,8 @@ Shader "TennisPhone/GrassShell"
                 float4 pos : SV_POSITION;
                 float3 world : TEXCOORD0;
                 float2 layer : TEXCOORD1;
-                fixed3 ambient : TEXCOORD2;
-                SHADOW_COORDS(3)
-                UNITY_FOG_COORDS(4)
+                SHADOW_COORDS(2)
+                UNITY_FOG_COORDS(3)
             };
 
             v2f vert(appdata v)
@@ -67,14 +68,6 @@ Shader "TennisPhone/GrassShell"
                 o.world = world;
                 o.layer = float2(v.texcoord.x, saturate((_Range - away) / 6.0));
 
-                // Même lumière que le sol : ambiance, appoints par sommet ; le soleil vient au pixel, avec son ombre.
-                fixed3 ambient = ShadeSH9(half4(0.0, 1.0, 0.0, 1.0));
-                #ifdef VERTEXLIGHT_ON
-                ambient += Shade4PointLights(unity_4LightPosX0, unity_4LightPosY0, unity_4LightPosZ0,
-                    unity_LightColor[0].rgb, unity_LightColor[1].rgb, unity_LightColor[2].rgb, unity_LightColor[3].rgb,
-                    unity_4LightAtten0, world, float3(0.0, 1.0, 0.0));
-                #endif
-                o.ambient = ambient;
                 TRANSFER_SHADOW(o);
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
@@ -103,7 +96,10 @@ Shader "TennisPhone/GrassShell"
                 c = lerp(c, fixed3(0.95, 0.95, 0.9) * lerp(0.74, 1.06, h) * (0.93 + 0.1 * blade.g), chalk);
                 c *= NetShadow(i.world);
 
-                fixed3 light = i.ambient + _LightColor0.rgb * saturate(_WorldSpaceLightPos0.y) * SHADOW_ATTENUATION(i);
+                // Lumière posée par le code (MatchVisuals) : l'ambiance et les appoints d'un côté, le
+                // soleil de l'autre, avec son ombre. Le shader ne dépend pas de ce que le moteur
+                // fournit ou non à un shader écrit à la main.
+                fixed3 light = _GrassAmbient.rgb + _GrassSun.rgb * SHADOW_ATTENUATION(i);
                 fixed4 result = fixed4(c * light, 1.0);
                 UNITY_APPLY_FOG(i.fogCoord, result);
                 return result;

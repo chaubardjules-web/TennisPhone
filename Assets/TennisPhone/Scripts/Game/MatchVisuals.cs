@@ -659,6 +659,43 @@ namespace TennisPhone
             view.transform.SetPositionAndRotation(position + forward * (0.45f * elapsed), Quaternion.LookRotation(forward));
         }
 
+        Light[] groundLights;
+
+        /// <summary>
+        /// Donne aux brins d'herbe la lumière qui tombe sur le sol : le soleil d'un côté, l'ambiance
+        /// du ciel et les lumières d'appoint de l'autre (shader « TennisPhone/GrassShell »).
+        /// </summary>
+        void LightGrass()
+        {
+            if (groundLights == null)
+            {
+                groundLights = FindObjectsByType<Light>(FindObjectsSortMode.None);
+            }
+
+            Color ambient = RenderSettings.ambientSkyColor;
+            Color direct = Color.black;
+            foreach (Light light in groundLights)
+            {
+                if (light == null || !light.isActiveAndEnabled || light.type != LightType.Directional)
+                {
+                    continue;
+                }
+
+                Color reaching = light.color * (light.intensity * Mathf.Max(0f, -light.transform.forward.y));
+                if (light == sun)
+                {
+                    direct += reaching;
+                }
+                else
+                {
+                    ambient += reaching;
+                }
+            }
+
+            Shader.SetGlobalColor("_GrassAmbient", ambient);
+            Shader.SetGlobalColor("_GrassSun", direct);
+        }
+
         // Profondeur de champ de chaque vue : distance du sujet, 0 quand tout doit être net.
         readonly float[] focusOf = new float[2];
         NightGrade[] grades;
@@ -953,6 +990,11 @@ namespace TennisPhone
 
         void LateUpdate()
         {
+            // À chaque image, accueil compris : la carte du gazon reste valable, et les brins
+            // d'herbe reçoivent la lumière du sol.
+            Palette.KeepGrass();
+            LightGrass();
+
             MatchEngine engine = rally.Engine;
             if (engine == null)
             {
