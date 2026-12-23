@@ -1,0 +1,4 @@
+# Fichiers intermediaires, refaits par assemble.py, visage.py, texture.py et exporte.py.
+*.npz
+assemble_atlas.png
+modele_couleurs.png

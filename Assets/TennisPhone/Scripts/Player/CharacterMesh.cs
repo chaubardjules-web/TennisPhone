@@ -6,8 +6,8 @@ namespace TennisPhone
 {
     /// <summary>
     /// Un personnage modelé : maillage, poids des os, articulations et image de couleurs, lus
-    /// dans Resources/Models. Ces fichiers sont fabriqués par Design/modele/fabrique.py à partir
-    /// de la planche du personnage et de sa forme en volume.
+    /// dans Resources/Models. Ces fichiers sont fabriqués par les scripts de Design/modele/trellis
+    /// (assemble, visage, texture, exporte) à partir de la planche du personnage et de ses formes en volume.
     /// </summary>
     public sealed class CharacterMesh
     {
@@ -104,6 +104,20 @@ namespace TennisPhone
             float[] weights = Floats(bytes, ref offset, count * 4);
             var triangles = new int[indices];
             Buffer.BlockCopy(bytes, offset, triangles, 0, indices * 4);
+            offset += indices * 4;
+
+            // Couleur par sommet, si le fichier en porte : rouge = tissu qui peut prendre la couleur de l'équipe
+            // (0 sur le visage et les chaussures).
+            Color32[] colours = null;
+            if (bytes.Length >= offset + count * 4)
+            {
+                colours = new Color32[count];
+                for (int i = 0; i < count; i++)
+                {
+                    int at = offset + i * 4;
+                    colours[i] = new Color32(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+                }
+            }
 
             var vertices = new Vector3[count];
             var normal = new Vector3[count];
@@ -133,6 +147,11 @@ namespace TennisPhone
             Mesh.normals = normal;
             Mesh.uv = uv;
             Mesh.boneWeights = boneWeights;
+            if (colours != null)
+            {
+                Mesh.colors32 = colours;
+            }
+
             Mesh.triangles = triangles;
             Mesh.RecalculateBounds();
 
