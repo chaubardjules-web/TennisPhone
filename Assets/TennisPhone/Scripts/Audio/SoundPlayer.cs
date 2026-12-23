@@ -48,6 +48,22 @@ namespace TennisPhone
         AudioClip[] crowdBig;
         AudioClip[] crowdOoh;
         AudioClip[] crowdAah;
+
+        // Voix des joueurs : cris d'effort, joie, dépit. Deux voix (« a » et « b ») pour distinguer les joueurs.
+        readonly AudioClip[][] grunts = new AudioClip[2][];
+        readonly AudioClip[][] cheers = new AudioClip[2][];
+        readonly AudioClip[][] groans = new AudioClip[2][];
+        AudioClip[] bigGrunts;
+
+        // Commentateurs de télévision : Marc et Sophie se passent la parole. Chaque échange est une suite de
+        // répliques dites l'une après l'autre.
+        AudioClip[][] commentIntro;
+        AudioClip[][] commentPoint;
+        AudioClip[][] commentAce;
+        AudioClip[][] commentGame;
+        AudioClip[][] commentMatchPoint;
+        AudioClip[][] commentEnd;
+        AudioClip[][] commentDefence;
         AudioClip fault;
         AudioClip pointWon;
         AudioClip pointLost;
@@ -113,6 +129,30 @@ namespace TennisPhone
             crowdBig = Takes("public_grand", 3, synthBig, false);
             crowdOoh = Takes("public_oh", 2, null, false);
             crowdAah = Takes("public_ah", 2, null, false);
+            for (int v = 0; v < 2; v++)
+            {
+                string letter = v == 0 ? "a" : "b";
+                grunts[v] = Takes("cri_" + letter, 4, null, true);
+                cheers[v] = Takes("joueur_" + letter + "_joie", 4, null, true);
+                groans[v] = Takes("joueur_" + letter + "_depit", 2, null, true);
+            }
+
+            bigGrunts = Takes("cri_fort", 4, null, true);
+            // Les échanges des commentateurs : une réplique seule, ou l'un lance et l'autre répond.
+            // L'ouverture se fait à deux voix ; les ouvertures à une voix ne servent que si les duos manquent.
+            commentIntro = Exchanges("duo_1a+duo_1b", "duo_2a+duo_2b", "duo_3a+duo_3b");
+            if (commentIntro.Length == 0)
+            {
+                commentIntro = Exchanges("commentaire_ouverture_1", "commentaire_ouverture_2", "commentaire_ouverture_3");
+            }
+            commentPoint = Exchanges("commentaire_point_1+sophie_coup", "sophie_magnifique+marc_tout_a_fait",
+                "commentaire_point_3+sophie_public", "marc_avis+sophie_execute", "commentaire_point_2",
+                "commentaire_point_4", "commentaire_point_5", "sophie_coup");
+            commentAce = Exchanges("commentaire_ace_1+sophie_relanceur", "sophie_ace+marc_service", "commentaire_ace_2", "sophie_ace");
+            commentGame = Exchanges("marc_jeu+sophie_jeu", "commentaire_jeu", "sophie_jeu");
+            commentMatchPoint = Exchanges("sophie_balle_de_match+marc_souffle", "commentaire_balle_de_match");
+            commentEnd = Exchanges("commentaire_fin_1+sophie_bravo+marc_merci", "commentaire_fin_2+sophie_bravo");
+            commentDefence = Exchanges("commentaire_defense+sophie_public", "commentaire_defense");
             pointWon = Recorded("point_gagne", synthPointWon, true);
             pointLost = Recorded("point_perdu", synthPointLost, true);
             gameWon = Recorded("jeu_gagne", synthGameWon, true);
@@ -338,6 +378,60 @@ namespace TennisPhone
             return takes.ToArray();
         }
 
+        /// <summary>
+        /// Échanges des commentateurs : chaque texte liste les répliques d'un échange, séparées par « + ».
+        /// Un échange dont une réplique manque n'est pas retenu.
+        /// </summary>
+        AudioClip[][] Exchanges(params string[] lines)
+        {
+            var result = new List<AudioClip[]>();
+            foreach (string line in lines)
+            {
+                string[] names = line.Split('+');
+                var clips = new AudioClip[names.Length];
+                bool complete = true;
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (!commentClips.TryGetValue(names[i], out clips[i]))
+                    {
+                        clips[i] = Recorded(names[i], null, true);
+                        commentClips[names[i]] = clips[i];
+                    }
+
+                    complete &= clips[i] != null;
+                }
+
+                if (complete)
+                {
+                    result.Add(clips);
+                }
+            }
+
+            return result.ToArray();
+        }
+
+        readonly Dictionary<string, AudioClip> commentClips = new Dictionary<string, AudioClip>();
+        readonly Dictionary<AudioClip[][], int> lastExchange = new Dictionary<AudioClip[][], int>();
+
+        /// <summary>Un échange au hasard, différent du précédent quand il y en a plusieurs.</summary>
+        AudioClip[] PickExchange(AudioClip[][] exchanges)
+        {
+            if (exchanges == null || exchanges.Length == 0)
+            {
+                return null;
+            }
+
+            if (exchanges.Length == 1)
+            {
+                return exchanges[0];
+            }
+
+            lastExchange.TryGetValue(exchanges, out int last);
+            int index = (last + Random.Range(1, exchanges.Length)) % exchanges.Length;
+            lastExchange[exchanges] = index;
+            return exchanges[index];
+        }
+
         /// <summary>Une musique du dossier Resources/Audio, ou null si elle manque.</summary>
         AudioClip Music(string name)
         {
@@ -408,6 +502,7 @@ namespace TennisPhone
             rally.PointEnded += OnPointEnded;
             rally.PauseSkipped += OnPauseSkipped;
             rally.ScreenChanged += OnScreenChanged;
+            rally.IntroEnded += OnIntroEnded;
         }
 
         void OnDisable()
@@ -421,6 +516,7 @@ namespace TennisPhone
             rally.PointEnded -= OnPointEnded;
             rally.PauseSkipped -= OnPauseSkipped;
             rally.ScreenChanged -= OnScreenChanged;
+            rally.IntroEnded -= OnIntroEnded;
         }
 
         void Start()
@@ -456,7 +552,8 @@ namespace TennisPhone
             }
 
             // L'arbitre dit ses phrases l'une après l'autre, sans se couper.
-            if (speech.Count > 0 && now >= speech[0].Time && now >= umpireFreeAt)
+            UpdateVoices(now, step);
+            if (speech.Count > 0 && now >= speech[0].Time && now >= umpireFreeAt && !CommentHoldsFloor(now) && now >= exclaimEnd)
             {
                 AudioClip clip = speech[0].Clip;
                 speech.RemoveAt(0);
@@ -465,6 +562,7 @@ namespace TennisPhone
                 umpireSource.pitch = 1f;
                 umpireSource.Play();
                 umpireFreeAt = now + clip.length + 0.14f;
+                Log(now, "arbitre", clip);
                 PlayedCount++;
                 SpokenCount++;
                 Spoken.Add(clip.name);
@@ -475,7 +573,7 @@ namespace TennisPhone
             }
 
             // Le public baisse d'un ton pendant que l'arbitre parle.
-            float duck = now < umpireFreeAt ? 0.6f : 1f;
+            float duck = now < umpireFreeAt || now < commentBusyUntil ? 0.6f : 1f;
             crowdDuck = Mathf.MoveTowards(crowdDuck, duck, step * 2.5f);
             crowdSource.volume = Mathf.Clamp01(crowdLevel * crowdDuck * volume);
             reactionSource.volume = Mathf.Clamp01(reactionLevel * crowdDuck * volume);
@@ -511,7 +609,19 @@ namespace TennisPhone
                     StopMusic();
                     rallyHits = 0;
                     matchPointSaid = false;
-                    Say("arbitre_prets", 0.9f);
+                    commentMatchPointSaid = false;
+                    pointsSinceComment = 3;
+                    if (rally.IntroActive)
+                    {
+                        // Le commentateur ouvre la retransmission pendant le survol ; l'arbitre parlera ensuite.
+                        Crowd(crowdBig, 0.55f);
+                        Comment(PickExchange(commentIntro), 0.5f, false);
+                    }
+                    else
+                    {
+                        Say("arbitre_prets", 0.9f);
+                    }
+
                     break;
 
                 case GameScreen.Results:
@@ -602,6 +712,7 @@ namespace TennisPhone
             scheduled.Clear();
             umpireSource.Stop();
             umpireFreeAt = 0f;
+            StopVoices();
             crowdSource.Stop();
             reactionSource.Stop();
         }
@@ -703,6 +814,7 @@ namespace TennisPhone
             }
 
             Play(Pick(takes), level * Scene, pitch);
+            Grunt(hit, power);
 
             // Un long échange : le public retient son souffle, puis s'exclame.
             if (!rally.Attract && rallyHits >= 7 && (rallyHits - 7) % 5 == 0)
@@ -811,8 +923,18 @@ namespace TennisPhone
                 Crowd(crowdSmall, error ? 0.3f : 0.42f);
             }
 
-            // L'arbitre : le score après un point ; « Jeu » puis le score en jeux ; « Jeu, set et match ».
             MatchScore score = rally.Engine.Score;
+            // Une voix à la fois : si les commentateurs réagissent au point, le joueur ne s'exclame pas par-dessus,
+            // sauf pour un jeu ou le match, qu'il fête d'abord (les commentateurs enchaînent).
+            bool wantsShout = point.Result != ScoreEvent.Point;
+            bool shouted = wantsShout && PlayerReaction(point, error);
+            bool commented = CommentPoint(point, score);
+            if (!commented && !shouted && !wantsShout)
+            {
+                PlayerReaction(point, error);
+            }
+
+            // L'arbitre : le score après un point ; « Jeu » puis le score en jeux ; « Jeu, set et match ».
             switch (point.Result)
             {
                 case ScoreEvent.Point:
@@ -845,6 +967,393 @@ namespace TennisPhone
         {
             crowdSource.Stop();
             speech.Clear();
+            StopVoices();
+        }
+
+        // ---------------------------------------------------------------- Voix des joueurs
+
+        /// <summary>Force des voix des joueurs et des commentateurs, avant le volume général.</summary>
+        const float PlayerVoiceLevel = 0.6f;
+        const float CommentLevel = 0.9f;
+
+        /// <summary>Silence entre deux répliques d'un échange de commentateurs, en secondes.</summary>
+        const float CommentGap = 0.12f;
+
+        struct CommentLine
+        {
+            public AudioClip Clip;
+            public float Earliest;
+
+            /// <summary>Vrai : la réplique laisse d'abord parler l'arbitre. Faux : c'est l'arbitre qui l'attend.</summary>
+            public bool AfterUmpire;
+        }
+
+        AudioSource[] playerVoices;
+        AudioSource commentSource;
+        readonly List<CommentLine> commentQueue = new List<CommentLine>();
+        float commentBusyUntil;
+        float commentFade = 1f;
+        bool commentStopping;
+        bool commentMatchPointSaid;
+        int pointsSinceComment = 3;
+        readonly int[] lastGruntHit = { -10, -10, -10, -10 };
+        readonly List<Scheduled> exclaimQueue = new List<Scheduled>();
+        readonly List<int> exclaimVoice = new List<int>();
+        float exclaimEnd;
+        int hitCount;
+
+        /// <summary>Nombre de cris et d'exclamations de joueurs, et de répliques des commentateurs (contrôle).</summary>
+        public int GruntCount { get; private set; }
+        public int ExclamationCount { get; private set; }
+        public int CommentCount { get; private set; }
+
+        /// <summary>
+        /// Journal des voix (contrôle) : instant de départ, durée, qui parle, quel enregistrement. Sert à
+        /// vérifier qu'elles ne se chevauchent pas.
+        /// </summary>
+        public List<string> VoiceLog { get; } = new List<string>();
+
+        void Log(float now, string who, AudioClip clip)
+        {
+            VoiceLog.Add(now.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + ";"
+                + clip.length.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + ";" + who + ";" + clip.name);
+            if (VoiceLog.Count > 400)
+            {
+                VoiceLog.RemoveAt(0);
+            }
+        }
+
+        /// <summary>Voix d'un personnage : en simple les deux joueurs n'ont pas la même, en double les partenaires non plus.</summary>
+        static int VoiceOf(int athlete)
+        {
+            return athlete == 1 || athlete == 2 ? 1 : 0;
+        }
+
+        void EnsureVoiceSources()
+        {
+            if (playerVoices != null)
+            {
+                return;
+            }
+
+            playerVoices = new AudioSource[2];
+            for (int i = 0; i < 2; i++)
+            {
+                playerVoices[i] = gameObject.AddComponent<AudioSource>();
+                playerVoices[i].playOnAwake = false;
+                playerVoices[i].spatialBlend = 0f;
+            }
+
+            commentSource = gameObject.AddComponent<AudioSource>();
+            commentSource.playOnAwake = false;
+            commentSource.spatialBlend = 0f;
+        }
+
+        /// <summary>
+        /// Cri d'effort à la frappe. Pas à chaque coup : rarement sur une frappe posée, souvent sur une
+        /// frappe appuyée, presque toujours quand l'échange s'allonge et se durcit ; jamais deux frappes
+        /// de suite du même joueur, sauf s'il cogne. Les frappes les plus violentes ont leur grand cri.
+        /// </summary>
+        void Grunt(HitInfo hit, float power)
+        {
+            hitCount++;
+            if (rally.Attract || hit.Athlete < 0 || hit.Athlete >= lastGruntHit.Length)
+            {
+                return;
+            }
+
+            int voice = VoiceOf(hit.Athlete);
+            if (grunts[voice] == null || grunts[voice].Length == 0)
+            {
+                return;
+            }
+
+            float chance = power < 0.35f ? 0f : Mathf.Lerp(0.12f, 0.8f, Mathf.InverseLerp(0.35f, 0.9f, power));
+            if (hit.IsServe)
+            {
+                chance = power < 0.3f ? 0.1f : Mathf.Lerp(0.3f, 0.75f, power);
+            }
+            else
+            {
+                chance += Mathf.Clamp01((rallyHits - 5) / 8f) * 0.3f;
+            }
+
+            // Il vient de crier sur sa frappe précédente : il se tait, sauf sur une frappe à fond.
+            if (hitCount - lastGruntHit[hit.Athlete] <= 2 && power < 0.85f)
+            {
+                chance *= 0.25f;
+            }
+
+            if (Random.value > chance)
+            {
+                return;
+            }
+
+            EnsureVoiceSources();
+            lastGruntHit[hit.Athlete] = hitCount;
+            bool big = bigGrunts.Length > 0 && power > 0.88f && !hit.IsServe && Random.value < 0.5f;
+            AudioSource source = playerVoices[voice];
+            source.clip = big ? Pick(bigGrunts) : Pick(grunts[voice]);
+
+            // Le joueur d'en face est plus loin ; la seconde voix est un peu plus grave quand elle prend un grand cri.
+            float level = PlayerVoiceLevel * Mathf.Lerp(0.55f, 1f, power) * (hit.Human ? 1f : 0.6f);
+
+            // Sous une voix qui parle (arbitre en retard, commentateurs), le cri reste en retrait.
+            float now = Time.unscaledTime;
+            if (now < umpireFreeAt || now < commentBusyUntil)
+            {
+                level *= 0.55f;
+            }
+
+            source.pitch = (big && voice == 1 ? 0.92f : 1f) * Random.Range(0.96f, 1.04f);
+            source.volume = Mathf.Clamp01(level * Scene * volume);
+            source.Play();
+            PlayedCount++;
+            GruntCount++;
+        }
+
+        /// <summary>
+        /// Après le point : le vainqueur s'exclame sur un jeu, un match ou un très beau point ; le perdant
+        /// peste parfois sur une faute. Une seule voix de joueur par point, et pas à chaque point.
+        /// Renvoie vrai si un joueur va s'exclamer.
+        /// </summary>
+        bool PlayerReaction(PointInfo point, bool error)
+        {
+            Athlete[] winners = rally.Engine.Team(point.WinnerTeam);
+            Athlete[] losers = rally.Engine.Team(1 - point.WinnerTeam);
+            bool bigPoint = point.Ace || (point.Winner && point.RallyShots >= 5);
+            float joy = point.Result == ScoreEvent.Point ? (bigPoint ? 0.6f : (point.Winner ? 0.15f : 0f))
+                : (point.Result == ScoreEvent.Game ? 0.8f : 1f);
+            if (Random.value < joy)
+            {
+                int who = winners[Random.Range(0, winners.Length)].Index;
+                return Exclaim(cheers[VoiceOf(who)], who, 0.3f, TeamHasHuman(point.WinnerTeam) ? 1f : 0.7f);
+            }
+
+            float spite = point.Reason == PointReason.DoubleFault ? 0.6f
+                : (error && point.RallyShots >= 4 ? 0.35f : (point.Result == ScoreEvent.Game ? 0.25f : 0f));
+            if (Random.value < spite)
+            {
+                int who = losers[Random.Range(0, losers.Length)].Index;
+                return Exclaim(groans[VoiceOf(who)], who, 0.45f, TeamHasHuman(1 - point.WinnerTeam) ? 0.85f : 0.6f);
+            }
+
+            return false;
+        }
+
+        bool Exclaim(AudioClip[] takes, int athlete, float delay, float level)
+        {
+            if (takes == null || takes.Length == 0)
+            {
+                return false;
+            }
+
+            AudioClip clip = Pick(takes);
+            float start = Time.unscaledTime + delay;
+            exclaimQueue.Add(new Scheduled { Time = start, Clip = clip, Volume = level });
+            exclaimVoice.Add(VoiceOf(athlete));
+
+            // L'arbitre et les commentateurs attendent la fin de l'exclamation.
+            exclaimEnd = start + clip.length + 0.1f;
+            return true;
+        }
+
+        // ---------------------------------------------------------------- Commentateurs
+
+        /// <summary>Vrai tant que les commentateurs ont la parole devant l'arbitre (en train de parler, ou sur le point).</summary>
+        bool CommentHoldsFloor(float now)
+        {
+            if (now < commentBusyUntil && !commentAfterUmpire)
+            {
+                return true;
+            }
+
+            foreach (CommentLine line in commentQueue)
+            {
+                if (!line.AfterUmpire)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        bool commentAfterUmpire;
+
+        /// <summary>
+        /// Les commentateurs réagissent aux très beaux points, pas plus d'une fois tous les quatre points,
+        /// puis saluent la balle de match et la fin du match. Quand ils parlent, le joueur ne s'exclame pas en
+        /// même temps : une voix à la fois. Renvoie vrai s'ils prennent la parole avant l'arbitre.
+        /// </summary>
+        bool CommentPoint(PointInfo point, MatchScore score)
+        {
+            pointsSinceComment++;
+            if (point.Result == ScoreEvent.Set)
+            {
+                // Après « Jeu, set et match » de l'arbitre.
+                Comment(PickExchange(commentEnd), 1.2f, true);
+                return false;
+            }
+
+            if (point.Result == ScoreEvent.Point && !commentMatchPointSaid && (score.IsSetPoint(0) || score.IsSetPoint(1)))
+            {
+                // Une fois par match, après le score et le « Balle de match » de l'arbitre.
+                commentMatchPointSaid = true;
+                pointsSinceComment = 0;
+                Comment(PickExchange(commentMatchPoint), 1.6f, true);
+                return false;
+            }
+
+            if (pointsSinceComment < 4)
+            {
+                return false;
+            }
+
+            AudioClip[] exchange = null;
+            if (point.Result == ScoreEvent.Game && point.Winner && Random.value < 0.45f)
+            {
+                exchange = PickExchange(commentGame);
+            }
+            else if (point.Ace && Random.value < 0.6f)
+            {
+                exchange = PickExchange(commentAce);
+            }
+            else if (point.RallyShots >= 10 && point.Winner && Random.value < 0.5f)
+            {
+                exchange = PickExchange(commentDefence);
+            }
+            else if (point.Winner && point.RallyShots >= 5 && Random.value < 0.7f)
+            {
+                exchange = PickExchange(commentPoint);
+            }
+
+            if (exchange == null)
+            {
+                return false;
+            }
+
+            pointsSinceComment = 0;
+            Comment(exchange, 0.3f, false);
+            return true;
+        }
+
+        /// <summary>
+        /// Met un échange dans la file des commentateurs : ses répliques se suivent. « afterUmpire » : ils
+        /// laissent d'abord parler l'arbitre ; sinon c'est lui qui attend qu'ils aient fini.
+        /// </summary>
+        void Comment(AudioClip[] exchange, float delay, bool afterUmpire)
+        {
+            if (exchange == null)
+            {
+                return;
+            }
+
+            EnsureVoiceSources();
+            float earliest = Mathf.Max(Time.unscaledTime + delay, exclaimEnd);
+            foreach (AudioClip clip in exchange)
+            {
+                commentQueue.Add(new CommentLine { Clip = clip, Earliest = earliest, AfterUmpire = afterUmpire });
+            }
+        }
+
+        void UpdateVoices(float now, float step)
+        {
+            // Exclamations des joueurs.
+            for (int i = exclaimQueue.Count - 1; i >= 0; i--)
+            {
+                if (now < exclaimQueue[i].Time)
+                {
+                    continue;
+                }
+
+                EnsureVoiceSources();
+                Scheduled item = exclaimQueue[i];
+                int voice = exclaimVoice[i];
+                exclaimQueue.RemoveAt(i);
+                exclaimVoice.RemoveAt(i);
+                AudioSource source = playerVoices[voice];
+                source.clip = item.Clip;
+                source.pitch = Random.Range(0.97f, 1.03f);
+                source.volume = Mathf.Clamp01(item.Volume * PlayerVoiceLevel * 1.35f * volume);
+                source.Play();
+                PlayedCount++;
+                ExclamationCount++;
+                Log(now, "joueur", item.Clip);
+            }
+
+            // Commentateurs : une réplique à la fois, dans l'ordre.
+            if (commentQueue.Count > 0 && now >= commentBusyUntil && now >= commentQueue[0].Earliest && now >= exclaimEnd)
+            {
+                CommentLine line = commentQueue[0];
+                bool umpireTalking = now < umpireFreeAt || speech.Count > 0;
+                if (!line.AfterUmpire || !umpireTalking)
+                {
+                    commentQueue.RemoveAt(0);
+                    commentSource.clip = line.Clip;
+                    commentSource.pitch = 1f;
+                    commentSource.volume = Mathf.Clamp01(CommentLevel * volume);
+                    commentSource.Play();
+                    commentFade = 1f;
+                    commentStopping = false;
+                    commentBusyUntil = now + line.Clip.length + CommentGap;
+                    commentAfterUmpire = line.AfterUmpire;
+
+                    // Une fois lancés après l'arbitre, ils finissent leur échange : il ne les coupe pas.
+                    if (line.AfterUmpire)
+                    {
+                        umpireFreeAt = Mathf.Max(umpireFreeAt, commentBusyUntil);
+                    }
+
+                    PlayedCount++;
+                    CommentCount++;
+                    Log(now, "commentateur", line.Clip);
+                }
+            }
+
+            // Survol passé d'un geste : le commentateur s'efface en un tiers de seconde au lieu d'être coupé net.
+            if (commentStopping && commentSource != null)
+            {
+                commentFade = Mathf.MoveTowards(commentFade, 0f, step * 3f);
+                commentSource.volume = Mathf.Clamp01(CommentLevel * commentFade * volume);
+                if (commentFade <= 0f)
+                {
+                    commentSource.Stop();
+                    commentStopping = false;
+                }
+            }
+        }
+
+        void OnIntroEnded()
+        {
+            // Survol passé avant la fin : la réplique en cours s'efface, les suivantes sont abandonnées.
+            float now = Time.unscaledTime;
+            if (commentQueue.Count > 0 || (commentSource != null && commentSource.isPlaying && now < commentBusyUntil - 0.6f))
+            {
+                commentQueue.Clear();
+                commentStopping = commentSource != null && commentSource.isPlaying;
+                commentBusyUntil = Mathf.Min(commentBusyUntil, now + 0.4f);
+            }
+
+            Say("arbitre_prets", 0.5f);
+        }
+
+        void StopVoices()
+        {
+            exclaimQueue.Clear();
+            exclaimVoice.Clear();
+            commentQueue.Clear();
+            commentBusyUntil = 0f;
+            exclaimEnd = 0f;
+            commentStopping = false;
+            if (commentSource != null)
+            {
+                commentSource.Stop();
+                foreach (AudioSource source in playerVoices)
+                {
+                    source.Stop();
+                }
+            }
         }
 
         bool TeamHasHuman(int team)

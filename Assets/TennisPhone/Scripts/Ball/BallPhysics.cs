@@ -25,6 +25,13 @@ namespace TennisPhone
         public float LiftCoefficientMax;
         public float SpinDecayTime;
         public float BounceRestitution;
+
+        /// <summary>Part de la vitesse verticale conservée par une balle qui tombe de très haut.</summary>
+        public float BounceRestitutionFast;
+
+        /// <summary>Vitesses verticales d'impact (m/s) entre lesquelles le rebond passe de l'une à l'autre.</summary>
+        public float BounceSoftSpeed;
+        public float BounceFastSpeed;
         public float BounceFriction;
         public float InertiaFactor;
         public float NetRestitution;
@@ -142,7 +149,8 @@ namespace TennisPhone
         static void Bounce(ref Vector3 velocity, ref Vector3 spin, in BallSettings ball)
         {
             float impactSpeed = -velocity.y;
-            velocity.y = impactSpeed * ball.BounceRestitution;
+            float restitution = Restitution(impactSpeed, ball);
+            velocity.y = impactSpeed * restitution;
 
             // Vitesse de glissement du point de contact sur le sol.
             Vector3 up = Vector3.up;
@@ -156,11 +164,26 @@ namespace TennisPhone
 
             // Le frottement est limité par la force du choc ; il ne peut pas inverser le glissement.
             float grip = ball.InertiaFactor / (1f + ball.InertiaFactor);
-            float change = Mathf.Min(ball.BounceFriction * (1f + ball.BounceRestitution) * impactSpeed, slipSpeed * grip);
+            float change = Mathf.Min(ball.BounceFriction * (1f + restitution) * impactSpeed, slipSpeed * grip);
             Vector3 deltaVelocity = -slip / slipSpeed * change;
 
             velocity += deltaVelocity;
             spin -= Vector3.Cross(up, deltaVelocity) / (ball.InertiaFactor * ball.Radius);
+        }
+
+        /// <summary>
+        /// Part de la vitesse verticale rendue par le sol. Une balle qui tombe de haut s'écrase
+        /// davantage sur l'herbe et rebondit en proportion moins haut qu'une balle tendue.
+        /// </summary>
+        public static float Restitution(float impactSpeed, in BallSettings ball)
+        {
+            if (ball.BounceFastSpeed <= ball.BounceSoftSpeed || ball.BounceRestitutionFast <= 0f)
+            {
+                return ball.BounceRestitution;
+            }
+
+            float t = Mathf.InverseLerp(ball.BounceSoftSpeed, ball.BounceFastSpeed, impactSpeed);
+            return Mathf.Lerp(ball.BounceRestitution, ball.BounceRestitutionFast, t);
         }
 
         /// <summary>

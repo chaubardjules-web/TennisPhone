@@ -1455,8 +1455,103 @@ namespace TennisPhone
         /// Une caméra par vue. Chacune se tient derrière son camp, accompagne un peu ses joueurs
         /// sur la largeur, et recule à peine quand ils frappent fort.
         /// </summary>
+        // ---------------------------------------------------------------- Survol d'ouverture
+
+        /// <summary>Fin de chacun des trois plans du survol, en secondes depuis son début.</summary>
+        const float IntroHighEnd = 4.6f;
+        const float IntroCrowdEnd = 8.4f;
+
+        bool introWasActive;
+        int introShot = -1;
+
+        static float Ease(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>
+        /// Survol d'ouverture, comme à la télévision : un plan d'hélicoptère qui tourne au-dessus du
+        /// stade en descendant, un passage de drone au ras de la tribune qui se lève, puis la caméra
+        /// plonge par-dessus le public du fond et vient se poser derrière le joueur, à sa place de jeu.
+        /// </summary>
+        void PlaceIntroShot(Camera view, float time)
+        {
+            int shot = time < IntroHighEnd ? 0 : (time < IntroCrowdEnd ? 1 : 2);
+            if (shot != introShot)
+            {
+                // Le public salue chaque plan : debout quand le drone passe au-dessus de lui.
+                introShot = shot;
+                decorAnimator.Cheer(shot == 1 ? 3f : 2f);
+            }
+
+            Vector3 from;
+            Quaternion rotation;
+            float fieldOfView;
+            if (shot == 0)
+            {
+                float t = time / IntroHighEnd;
+                float e = Mathf.Lerp(t, Ease(t), 0.5f);
+                // Assez près pour regarder dans le stade, pas autour : l'extérieur n'est pas décoré.
+                float angle = Mathf.Deg2Rad * Mathf.Lerp(-24f, 8f, e);
+                float radius = Mathf.Lerp(44f, 36f, e);
+                from = new Vector3(Mathf.Sin(angle) * radius, Mathf.Lerp(22f, 15f, e), -Mathf.Cos(angle) * radius);
+
+                // Visée basse : l'horizon et le pré autour du stade restent hors de l'image.
+                rotation = Quaternion.LookRotation(new Vector3(0f, 0f, Mathf.Lerp(-3f, 1f, e)) - from);
+                fieldOfView = 40f;
+            }
+            else if (shot == 1)
+            {
+                float t = (time - IntroHighEnd) / (IntroCrowdEnd - IntroHighEnd);
+                float e = Mathf.Lerp(t, Ease(t), 0.4f);
+                // Au ras de la tribune de droite, passé la tente blanche, vers la bannière du fond.
+                from = Vector3.Lerp(new Vector3(11.4f, 7f, -10.5f), new Vector3(9.6f, 5.9f, 15f), e);
+                Vector3 target = Vector3.Lerp(new Vector3(-1.5f, 1.2f, 2f), new Vector3(-3.5f, 2.4f, 31f), e);
+                rotation = Quaternion.LookRotation(target - from) * Quaternion.Euler(0f, 0f, Mathf.Lerp(-5f, 2f, e));
+                fieldOfView = 52f;
+            }
+            else
+            {
+                float t = (time - IntroCrowdEnd) / (RallyController.IntroDuration - IntroCrowdEnd);
+                float e = Ease(t);
+                var start = new Vector3(0f, 11.5f, -35f);
+                from = Vector3.Lerp(start, homePosition, e);
+                Quaternion startRotation = Quaternion.LookRotation(new Vector3(0f, 0.5f, -2f) - start);
+                rotation = Quaternion.Slerp(startRotation, homeRotation, e);
+                fieldOfView = Mathf.Lerp(48f, homeFieldOfView, e);
+            }
+
+            view.fieldOfView = fieldOfView;
+            view.transform.SetPositionAndRotation(from, rotation);
+        }
+
         void UpdateCameras(MatchEngine engine, float deltaTime)
         {
+            if (rally.IntroActive && !FreeCamera)
+            {
+                // Une seule image, plein écran, même quand le match se jouera en écran scindé.
+                introWasActive = true;
+                views[1].enabled = false;
+                views[0].rect = new Rect(0f, 0f, 1f, 1f);
+                focusOf[0] = 0f;
+                focusOf[1] = 0f;
+                PlaceIntroShot(views[0], rally.IntroTime);
+                return;
+            }
+
+            if (introWasActive)
+            {
+                // Le match reprend ses caméras d'un coup, sans glisser depuis le dernier plan.
+                introWasActive = false;
+                introShot = -1;
+                for (int i = 0; i < cameraOffsets.Length; i++)
+                {
+                    cameraOffsets[i] = 0f;
+                    cameraRetreats[i] = 0f;
+                }
+            }
+
             bool split = rally.ViewCount == 2;
             views[1].enabled = split;
             views[0].rect = split ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);

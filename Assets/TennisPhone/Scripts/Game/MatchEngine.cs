@@ -1103,8 +1103,11 @@ namespace TennisPhone
                     // cette condition est vraie dès le sommet.
                     bool comfortable = state.Velocity.y <= 0f && state.Position.y <= config.contactHeight;
 
-                    // Balle longue : on la prend plus tôt plutôt que de reculer trop loin.
-                    bool tooDeep = Mathf.Abs(state.Position.z) >= court.HalfLength + config.contactMaxDepth;
+                    // Balle longue : on la prend plus tôt plutôt que de reculer trop loin. Si elle est
+                    // encore au-dessus de la tête, il recule un peu plus et la laisse redescendre.
+                    float depth = Mathf.Abs(state.Position.z) - court.HalfLength;
+                    bool tooDeep = depth >= config.contactMaxDepth
+                        && (state.Position.y <= config.contactMaxHeight || depth >= config.contactRetreatDepth);
 
                     if (comfortable || tooDeep)
                     {
@@ -1349,7 +1352,7 @@ namespace TennisPhone
             ShotPlanner.Plan plan = ShotPlanner.Build(swing, athlete.LastHitTimingNormalized, -athlete.Sign, config,
                 athlete.Handedness, widthScale);
             ShotSolution solution = ShotSolver.Solve(ball.Position, plan.Target, plan.Speed, plan.SpinRate,
-                plan.NetMargin, ballSettings, court);
+                plan.NetMargin, ballSettings, court, plan.MaxApex);
             ball.Velocity = solution.Velocity;
             ball.Spin = solution.Spin;
             athlete.LastShotSpeed = solution.Speed;

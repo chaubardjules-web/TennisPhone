@@ -81,13 +81,45 @@ VOIX = {
     "voix_6": ["jeux_2_1", "jeux_3_1", "jeux_4_1", "jeux_5_1", "jeux_2_partout", "jeux_3_2"],
     "voix_7": ["jeux_4_2", "jeux_5_2", "jeux_3_partout", "jeux_4_3", "jeux_5_3", "jeux_4_partout"],
     "voix_8": ["jeux_5_4", "jeux_5_partout", None, None, None, None],
+    # Commentateur de télévision (autre voix que l'arbitre) : réactions aux gros points, puis fins de jeu et de match.
+    "commentaire_points": ["commentaire_point_1", "commentaire_point_2", "commentaire_point_3", "commentaire_ace_1",
+                           "commentaire_ace_2", "commentaire_point_4"],
+    "commentaire_match": ["commentaire_fin_1", "commentaire_fin_2", "commentaire_balle_de_match", "commentaire_defense",
+                          "commentaire_point_5", "commentaire_jeu"],
+    # La commentatrice (« Sophie ») et les relances du commentateur (« Marc ») : ils se passent la parole.
+    "commentatrice_a": ["sophie_coup", "sophie_magnifique", "sophie_ace", "sophie_public"],
+    "commentatrice_b": ["sophie_balle_de_match", "sophie_bravo", "sophie_relanceur", "sophie_execute", "sophie_jeu"],
+    "commentaire_relances": ["marc_tout_a_fait", "marc_service", "marc_souffle", "marc_merci", "marc_avis", "marc_jeu"],
+    # Les joueurs : quatre cris de joie puis deux de dépit, pour deux voix.
+    "joueur_a": ["joueur_a_joie_1", "joueur_a_joie_2", "joueur_a_joie_3", "joueur_a_joie_4", "joueur_a_depit_1", "joueur_a_depit_2"],
+    "joueur_b": ["joueur_b_joie_1", "joueur_b_joie_2", "joueur_b_joie_3", "joueur_b_joie_4", "joueur_b_depit_1", "joueur_b_depit_2"],
 }
+
+# Planches dont chaque phrase est ramenée au même niveau de crête (cris et murmures n'ont pas la même force).
+NIVELEES = {"commentaire_points": 0.8, "commentaire_match": 0.8, "joueur_a": 0.8, "joueur_b": 0.8,
+            "commentatrice_a": 0.8, "commentatrice_b": 0.8, "commentaire_relances": 0.8}
+
+# Commentateur, phrases longues : copiées d'un bloc, silences de début et de fin retirés.
+ENTIERES = ["commentaire_ouverture_1", "commentaire_ouverture_2", "commentaire_ouverture_3",
+            # Ouvertures à deux voix : « a » parle, « b » répond.
+            "duo_1a", "duo_1b", "duo_2a", "duo_2b", "duo_3a", "duo_3b"]
+
+# Cris d'effort à la frappe : la partie sonore seule, ramenée à cette crête.
+CRIS = {**{f"cri_a_{i}": 0.7 for i in range(1, 5)}, **{f"cri_b_{i}": 0.7 for i in range(1, 5)},
+        **{f"cri_fort_{i}": 0.8 for i in range(1, 5)}}
 
 # Débuts et fins de phrase relevés à la main quand les silences ne suffisent pas
 # (pauses à l'intérieur d'une phrase aussi longues que celles qui séparent deux phrases).
 COUPES = {
     "voix_4": [(0.0, 0.34), (0.88, 2.66), (3.07, 3.52), (3.82, 4.62), (5.06, 6.07), (6.6, 7.76)],
     "voix_8": [(0.0, 1.2), (1.69, 2.67), (3.07, 3.7), (4.09, 4.58), (4.77, 5.4), (5.85, 6.16)],
+    "commentaire_points": [(0.02, 1.42), (2.14, 4.52), (5.46, 6.76), (7.42, 9.06), (9.76, 10.76), (11.44, 14.06)],
+    "commentaire_match": [(0.04, 2.38), (3.72, 6.6), (7.86, 10.42), (11.68, 12.74), (13.64, 15.28), (16.4, 18.82)],
+    "commentatrice_a": [(0.12, 2.62), (3.88, 5.98), (7.14, 9.02), (10.16, 11.84)],
+    "commentatrice_b": [(0.06, 2.56), (4.26, 6.98), (8.28, 9.84), (11.16, 13.18), (14.42, 16.34)],
+    "commentaire_relances": [(0.08, 1.2), (2.82, 4.64), (5.98, 7.08), (8.54, 10.94), (11.96, 13.24), (14.36, 16.26)],
+    "joueur_a": [(0.08, 1.02), (2.24, 2.9), (4.02, 5.56), (6.38, 7.06), (7.94, 8.8), (9.5, 10.6)],
+    "joueur_b": [(0.04, 0.74), (2.0, 2.52), (4.04, 5.54), (6.34, 6.78), (7.98, 9.16), (9.66, 10.9)],
 }
 
 
@@ -142,6 +174,14 @@ def phrases(x, frequence, nombre):
     return [(bornes[k] * pas, bornes[k + 1] * pas) for k in range(0, len(bornes), 2)]
 
 
+def actif(x, frequence):
+    """Premier et dernier échantillon de la partie sonore (au-dessus de 5 % du maximum)."""
+    pas = int(frequence * 0.01)
+    env = enveloppe(x, frequence, 0.01)
+    fort = np.where(env > env.max() * 0.05)[0]
+    return fort[0] * pas, (fort[-1] + 1) * pas
+
+
 def main():
     brut = Path(sys.argv[1])
     if len(sys.argv) > 2:
@@ -182,9 +222,29 @@ def main():
                     continue
                 a = max(0, int((debut - 0.03) * frequence))
                 b = min(len(x), int((fin + 0.08) * frequence))
-                encode(fondus(x[a:b], frequence), frequence, SORTIE / (nom + ".mp3"), travail)
+                morceau = x[a:b]
+                if planche in NIVELEES:
+                    morceau = morceau * (NIVELEES[planche] / max(np.abs(morceau).max(), 1e-4))
+                encode(fondus(morceau, frequence), frequence, SORTIE / (nom + ".mp3"), travail)
                 produits.append(nom)
                 print(f"{nom}: {debut:.2f} - {fin:.2f} s ({fin - debut:.2f} s)")
+
+        for nom in ENTIERES:
+            frequence, x = decode(brut / (nom + ".mp3"), travail)
+            debut, fin = actif(x, frequence)
+            morceau = x[max(0, debut - int(0.03 * frequence)): fin + int(0.1 * frequence)]
+            encode(fondus(morceau * (0.8 / np.abs(morceau).max()), frequence), frequence, SORTIE / (nom + ".mp3"), travail)
+            produits.append(nom)
+            print(f"{nom}: {len(morceau) / frequence:.2f} s")
+
+        for nom, crete in CRIS.items():
+            frequence, x = decode(brut / (nom + ".mp3"), travail)
+            debut, fin = actif(x, frequence)
+            morceau = x[max(0, debut - int(0.015 * frequence)): fin + int(0.12 * frequence)]
+            encode(fondus(morceau * (crete / np.abs(morceau).max()), frequence, entree=0.004, sortie=0.06), frequence,
+                   SORTIE / (nom + ".mp3"), travail)
+            produits.append(nom)
+            print(f"{nom}: {len(morceau) / frequence:.2f} s")
 
     print(len(produits), "fichiers")
 

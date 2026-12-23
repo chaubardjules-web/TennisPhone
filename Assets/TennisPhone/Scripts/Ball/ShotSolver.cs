@@ -40,6 +40,7 @@ namespace TennisPhone
             public float Distance;
             public float DesiredSpeed;
             public float NetMargin;
+            public float MaxApex;
             public bool MustCrossNet;
 
             public ShotSolution Best;
@@ -55,8 +56,10 @@ namespace TennisPhone
         /// <param name="desiredSpeed">Vitesse souhaitée (m/s).</param>
         /// <param name="spinRate">Rotation en rad/s : positive pour un lift, négative pour un slice.</param>
         /// <param name="netMargin">Marge souhaitée au-dessus du filet (m).</param>
+        /// <param name="maxApex">Hauteur (m) que la balle ne devrait pas dépasser : au-delà, une trajectoire
+        /// plus tendue et plus rapide est préférée, pour qu'un geste faible ne donne pas une chandelle.</param>
         public static ShotSolution Solve(Vector3 start, Vector3 target, float desiredSpeed, float spinRate,
-            float netMargin, in BallSettings ball, in CourtDimensions court)
+            float netMargin, in BallSettings ball, in CourtDimensions court, float maxApex = float.PositiveInfinity)
         {
             Vector3 toTarget = new Vector3(target.x - start.x, 0f, target.z - start.z);
             float distance = toTarget.magnitude;
@@ -72,6 +75,7 @@ namespace TennisPhone
                 Distance = distance,
                 DesiredSpeed = desiredSpeed,
                 NetMargin = netMargin,
+                MaxApex = Mathf.Max(maxApex, start.y + 0.2f),
                 MustCrossNet = start.z * target.z < 0f,
                 BestScore = float.PositiveInfinity,
                 FallbackClearance = float.NegativeInfinity,
@@ -143,7 +147,9 @@ namespace TennisPhone
             var candidate = new ShotSolution { Velocity = state.Velocity, Spin = search.Spin, Speed = speed };
             if (clearance >= search.NetMargin)
             {
-                float score = Mathf.Abs(speed - search.DesiredSpeed);
+                // Trop haute : n'importe quelle trajectoire sous le plafond passe devant.
+                float score = Mathf.Abs(speed - search.DesiredSpeed)
+                    + 1000f * Mathf.Max(0f, prediction.ApexHeight - search.MaxApex);
                 if (score < search.BestScore)
                 {
                     search.BestScore = score;

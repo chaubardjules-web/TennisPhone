@@ -252,7 +252,8 @@ namespace TennisPhone
 
             float speed = Range(level.shotSpeedMin, level.shotSpeedMax);
             float spinRate = Range(400f, 2200f) * 2f * Mathf.PI / 60f;
-            ShotSolution solution = ShotSolver.Solve(ballPosition, target, speed, spinRate, config.shotNetMargin + 0.15f, ball, court);
+            ShotSolution solution = ShotSolver.Solve(ballPosition, target, speed, spinRate, config.shotNetMargin + 0.15f, ball, court,
+                config.shotMaxApex + config.liftApexBonus * Mathf.InverseLerp(400f, 2200f, spinRate * 60f / (2f * Mathf.PI)));
 
             // Erreur de visée : complète en bout de course ou sur un coup imprécis, réduite sinon.
             bool sloppy = stretched || Chance(level.sloppyShotRate);

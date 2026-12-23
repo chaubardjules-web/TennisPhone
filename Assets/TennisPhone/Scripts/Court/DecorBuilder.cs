@@ -460,7 +460,7 @@ namespace TennisPhone
                     if (tier >= 2 && random.Next(70) == 0)
                     {
                         string text = SignTexts[decor.Signs.Count % SignTexts.Length];
-                        bool brand = text == SignBuilder.DeloitteDigital || text == SignBuilder.PierreFabre;
+                        bool brand = SignBuilder.IsBrand(text);
                         Transform sign = SignBuilder.Board(parent, "Pancarte", foot + Vector3.up * 0.95f,
                             Quaternion.LookRotation(outward), new Vector2(1.25f, 0.5f), text,
                             brand ? Palette.Encre : Palette.Blanc, brand ? Palette.Blanc : Palette.Encre);
@@ -850,10 +850,10 @@ namespace TennisPhone
                 float[] places = { -13.5f, -4.5f, 4.5f, 13.5f };
                 for (int i = 0; i < places.Length; i++)
                 {
-                    // Un bandeau sur deux porte le second nom, en quinconce d'un côté à l'autre.
-                    bool second = (i + (side > 0f ? 1 : 0)) % 2 == 1;
+                    // Les trois noms tournent, décalés d'un côté à l'autre : de chaque bout du court on les voit tous.
+                    string brand = SignBuilder.Brands[(i + (side > 0f ? 1 : 0)) % SignBuilder.Brands.Length];
                     SignBuilder.Board(parent, "Bandeau de côté", new Vector3(side * x, 0.45f, places[i]), rotation, size,
-                        second ? SignBuilder.PierreFabre : SignBuilder.DeloitteDigital, board, text);
+                        brand, board, text);
                 }
             }
 
@@ -869,6 +869,21 @@ namespace TennisPhone
                     SignBuilder.Board(parent, "Bandeau du fond", new Vector3(corner * boardX, 1.25f, end * boardZ),
                         rotation, new Vector2(Palette.Evening ? 4.6f : 6f, Palette.Evening ? 0.8f : 1f),
                         corner * end > 0f ? SignBuilder.PierreFabre : SignBuilder.DeloitteDigital, board, text);
+                }
+
+                if (Palette.Evening)
+                {
+                    // Grande bannière Polaris au-dessus du dernier rang de chaque tribune du fond, sur deux mâts.
+                    float bannerZ = end * (BackHedgeZ + 7 * 0.78f + 0.35f);
+                    const float bannerY = 7.15f;
+                    var bannerSize = new Vector2(9.5f, 1.9f);
+                    SignBuilder.Board(parent, "Bannière Polaris", new Vector3(0f, bannerY, bannerZ), rotation, bannerSize,
+                        SignBuilder.Polaris, board, text);
+                    foreach (float post in new[] { -1f, 1f })
+                    {
+                        CourtBuilder.Box(parent, "Mât de bannière", new Vector3(post * (bannerSize.x * 0.5f - 0.3f), bannerY * 0.5f, bannerZ + end * 0.08f),
+                            new Vector3(0.12f, bannerY, 0.12f), Palette.Hex(0x3A2A1E));
+                    }
                 }
             }
         }
@@ -946,8 +961,9 @@ namespace TennisPhone
         /// <summary>Textes des pancartes du public. Une sur deux porte le nom de la maison.</summary>
         static readonly string[] SignTexts =
         {
-            SignBuilder.DeloitteDigital, "ALLEZ !", SignBuilder.PierreFabre, "QUEL POINT !",
-            SignBuilder.DeloitteDigital, "#TeamDigital", SignBuilder.PierreFabre, "ON Y CROIT",
+            SignBuilder.DeloitteDigital, "ALLEZ !", SignBuilder.Polaris, "QUEL POINT !", SignBuilder.PierreFabre,
+            "ONE FOR ALL", SignBuilder.Polaris, "#TeamDigital", SignBuilder.DeloitteDigital, "ON Y CROIT",
+            SignBuilder.PierreFabre, SignBuilder.Polaris,
         };
 
         /// <summary>Une tribune : des marches qui montent vers l'extérieur, des sièges, un mur de fond.</summary>
@@ -1025,7 +1041,7 @@ namespace TennisPhone
                         if (tier >= 1 && random.Next(11) == 0)
                         {
                             string text = SignTexts[decor.Signs.Count % SignTexts.Length];
-                            bool brand = text == SignBuilder.DeloitteDigital || text == SignBuilder.PierreFabre;
+                            bool brand = SignBuilder.IsBrand(text);
                             Transform sign = SignBuilder.Board(parent, "Pancarte", position + Vector3.up * SignRestHeight,
                                 Quaternion.LookRotation(outward), new Vector2(1.25f, 0.5f), text,
                                 brand ? Palette.Encre : Palette.Blanc, brand ? Palette.Blanc : Palette.Encre);

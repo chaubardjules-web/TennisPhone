@@ -18,6 +18,9 @@ namespace TennisPhone
             public float SpinRate;
 
             public float NetMargin;
+
+            /// <summary>Hauteur (m) que la trajectoire ne devrait pas dépasser.</summary>
+            public float MaxApex;
         }
 
         /// <param name="timing">Écart au timing idéal, de -1 (très tôt) à +1 (très tard).</param>
@@ -59,6 +62,7 @@ namespace TennisPhone
                 Speed = Mathf.Lerp(config.shotSpeedMin, config.shotSpeedMax, power) * speedFactor,
                 SpinRate = rpm * 2f * Mathf.PI / 60f,
                 NetMargin = config.shotNetMargin + lift * config.liftNetMarginBonus,
+                MaxApex = config.shotMaxApex + lift * config.liftApexBonus,
             };
         }
     }

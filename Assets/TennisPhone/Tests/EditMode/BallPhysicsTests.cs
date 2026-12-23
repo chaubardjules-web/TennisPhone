@@ -185,6 +185,44 @@ namespace TennisPhone.Tests
         }
 
         [Test]
+        public void Solver_KeepsAWeakShotUnderTheCeiling()
+        {
+            // Un geste faible vers le fond du court : sans plafond, la balle part en chandelle.
+            var start = new Vector3(0.5f, 0.9f, -12.5f);
+            var target = new Vector3(0f, 0f, 6.5f);
+
+            ShotSolution free = ShotSolver.Solve(start, target, 14f, 0f, 0.3f, Ball(), Court());
+            ShotSolution capped = ShotSolver.Solve(start, target, 14f, 0f, 0.3f, Ball(), Court(), 2.9f);
+            float freeApex = BallPhysics.Predict(new BallState { Position = start, Velocity = free.Velocity }, Ball(), Court()).ApexHeight;
+            BallPrediction flight = BallPhysics.Predict(new BallState { Position = start, Velocity = capped.Velocity }, Ball(), Court());
+
+            Assert.Greater(freeApex, 4.5f);
+            Assert.LessOrEqual(flight.ApexHeight, 3.05f);
+            Assert.IsTrue(capped.ClearsNet);
+            Assert.Less(Vector3.Distance(new Vector3(flight.Landing.x, 0f, flight.Landing.z), target), 0.15f);
+
+            // Plus tendue, donc un peu plus rapide, sans devenir une frappe appuyée.
+            Assert.Greater(capped.Speed, free.Speed);
+            Assert.Less(capped.Speed, 19f);
+        }
+
+        [Test]
+        public void Bounce_IsDampedForABallFallingFromHigh()
+        {
+            BallSettings ball = Ball();
+            ball.BounceRestitutionFast = 0.6f;
+            ball.BounceSoftSpeed = 5f;
+            ball.BounceFastSpeed = 11f;
+
+            Assert.AreEqual(0.74f, BallPhysics.Restitution(3f, ball), 1e-4f);
+            Assert.AreEqual(0.67f, BallPhysics.Restitution(8f, ball), 1e-3f);
+            Assert.AreEqual(0.6f, BallPhysics.Restitution(14f, ball), 1e-4f);
+
+            // Sans le second réglage, le rebond ne dépend pas de la hauteur de chute.
+            Assert.AreEqual(0.74f, BallPhysics.Restitution(14f, Ball()), 1e-4f);
+        }
+
+        [Test]
         public void Planner_AimsCrossCourtWhenEarly_AndDownTheLineWhenLate()
         {
             var config = ScriptableObject.CreateInstance<GameplayConfig>();

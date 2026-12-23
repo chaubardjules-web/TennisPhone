@@ -114,6 +114,17 @@ namespace TennisPhone
             }
             else
             {
+                // Le survol d'ouverture : deux images (vue d'en haut, puis passage au-dessus du public).
+                rally.SelectMode(MatchMode.Solo);
+                rally.Demo = true;
+                rally.StartMatch();
+                yield return new WaitForSecondsRealtime(2.5f);
+                yield return Capture("ouverture_haut");
+                yield return new WaitForSecondsRealtime(3.6f);
+                yield return Capture("ouverture_public");
+
+                // Les matchs sont mesurés sans le survol : c'est le jeu qui doit tenir le rythme.
+                RallyController.IntroEnabled = false;
                 foreach (MatchMode mode in new[] { MatchMode.Solo, MatchMode.Duel, MatchMode.Doubles })
                 {
                     rally.BackToMenu();

@@ -152,6 +152,15 @@ namespace TennisPhone
         [Tooltip("Part de la vitesse verticale conservée au rebond (0 à 1).")]
         [Range(0f, 1f)] public float bounceRestitution = 0.74f;
 
+        [Tooltip("Part de la vitesse verticale conservée par une balle qui tombe de très haut (chandelle) : l'herbe l'amortit davantage.")]
+        [Range(0f, 1f)] public float bounceRestitutionHigh = 0.6f;
+
+        [Tooltip("Vitesse verticale d'impact (m/s) jusqu'à laquelle le rebond est normal (5 m/s : une balle tombée de 1,3 m).")]
+        [Min(0f)] public float bounceSoftSpeed = 5f;
+
+        [Tooltip("Vitesse verticale d'impact (m/s) à partir de laquelle le rebond est le plus amorti (11 m/s : une balle tombée de 6 m).")]
+        [Min(0.1f)] public float bounceFastSpeed = 11f;
+
         [Tooltip("Frottement du sol au rebond : plus il est grand, plus la balle est freinée.")]
         [Range(0f, 1.5f)] public float bounceFriction = 0.56f;
 
@@ -187,6 +196,18 @@ namespace TennisPhone
 
         [Tooltip("Risque des frappes appuyées : mètres de profondeur ajoutés pour une frappe à pleine puissance jouée au bord de la fenêtre de timing. Frapper fort demande un bon timing, sinon la balle sort.")]
         [Min(0f)] public float overhitDepth = 3.5f;
+
+        [Tooltip("Hauteur (m) que la balle d'un échange ne dépasse pas. Un geste faible donne une balle douce mais tendue, pas une chandelle qui rebondit au-dessus des têtes.")]
+        [Min(1.5f)] public float shotMaxApex = 2.9f;
+
+        [Tooltip("Hauteur (m) ajoutée à ce plafond pour un lift maximal : la balle liftée passe plus haut.")]
+        [Min(0f)] public float liftApexBonus = 0.5f;
+
+        [Tooltip("Hauteur (m) au-dessus de laquelle un joueur ne frappe pas : si la balle y est encore en arrivant au fond, il recule pour la prendre quand elle redescend.")]
+        [Min(1f)] public float contactMaxHeight = 1.75f;
+
+        [Tooltip("Distance maximale (m) derrière la ligne de fond où un joueur recule pour laisser redescendre une balle trop haute.")]
+        [Min(0f)] public float contactRetreatDepth = 4.2f;
 
         [Tooltip("Marge (m) au-dessus du filet visée pour une frappe à plat.")]
         [Min(0f)] public float shotNetMargin = 0.3f;
@@ -443,6 +464,9 @@ namespace TennisPhone
                 LiftCoefficientMax = liftCoefficientMax,
                 SpinDecayTime = spinDecayTime,
                 BounceRestitution = bounceRestitution,
+                BounceRestitutionFast = bounceRestitutionHigh,
+                BounceSoftSpeed = bounceSoftSpeed,
+                BounceFastSpeed = bounceFastSpeed,
                 BounceFriction = bounceFriction,
                 InertiaFactor = ballInertiaFactor,
                 NetRestitution = netRestitution,

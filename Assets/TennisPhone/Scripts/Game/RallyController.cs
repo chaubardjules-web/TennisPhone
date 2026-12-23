@@ -207,6 +207,36 @@ namespace TennisPhone
         /// <summary>Vrai tant que les annonces et les sons du match doivent rester discrets (accueil).</summary>
         public bool Attract => screen == GameScreen.Menu;
 
+        // ---------------------------------------------------------------- Ouverture du match
+
+        /// <summary>Durée du survol d'ouverture, en secondes.</summary>
+        public const float IntroDuration = 12.2f;
+
+        /// <summary>Faux pour lancer les matchs sans survol d'ouverture (essai automatique).</summary>
+        public static bool IntroEnabled = true;
+
+        float introTime = -1f;
+
+        /// <summary>Vrai pendant le survol d'ouverture : le match attend, la caméra vole au-dessus du stade.</summary>
+        public bool IntroActive => introTime >= 0f;
+
+        /// <summary>Secondes écoulées depuis le début du survol d'ouverture.</summary>
+        public float IntroTime => Mathf.Max(0f, introTime);
+
+        /// <summary>Le survol d'ouverture vient de finir (ou d'être passé) : le match commence.</summary>
+        public event System.Action IntroEnded;
+
+        void EndIntro()
+        {
+            if (introTime < 0f)
+            {
+                return;
+            }
+
+            introTime = -1f;
+            IntroEnded?.Invoke();
+        }
+
         public static int PlayersOf(MatchMode mode)
         {
             return mode == MatchMode.Doubles ? 4 : (mode == MatchMode.Duel ? 2 : 1);
@@ -662,6 +692,7 @@ namespace TennisPhone
             }
 
             CreateEngine();
+            introTime = IntroEnabled ? 0f : -1f;
             ScreenChanged?.Invoke();
         }
 
@@ -675,6 +706,7 @@ namespace TennisPhone
         public void BackToMenu()
         {
             screen = GameScreen.Menu;
+            introTime = -1f;
             CreateEngine();
             ScreenChanged?.Invoke();
         }
@@ -703,6 +735,17 @@ namespace TennisPhone
         {
             if (screen == GameScreen.Match && !paused)
             {
+                if (IntroActive)
+                {
+                    // Le survol se passe comme une annonce, une fois ses premières images montrées.
+                    if (introTime > 1.2f)
+                    {
+                        EndIntro();
+                    }
+
+                    return;
+                }
+
                 engine.SkipPause();
             }
         }
@@ -715,6 +758,12 @@ namespace TennisPhone
             Athlete athlete = AthleteOf(slot);
             if (athlete == null || paused || screen != GameScreen.Match || (demo && athlete.Bot != null))
             {
+                return;
+            }
+
+            if (IntroActive)
+            {
+                Skip();
                 return;
             }
 
@@ -737,6 +786,12 @@ namespace TennisPhone
             Athlete athlete = AthleteOf(slot);
             if (athlete == null || paused || screen != GameScreen.Match)
             {
+                return;
+            }
+
+            if (IntroActive)
+            {
+                Skip();
                 return;
             }
 
@@ -871,7 +926,19 @@ namespace TennisPhone
             // Un changement de réglage dans l'inspecteur s'applique tout de suite.
             engine.RefreshSettings();
 
-            if (hitStop > 0f)
+            if (IntroActive)
+            {
+                // Le match attend la fin du survol.
+                if (!paused)
+                {
+                    introTime += Time.unscaledDeltaTime;
+                    if (introTime >= IntroDuration)
+                    {
+                        EndIntro();
+                    }
+                }
+            }
+            else if (hitStop > 0f)
             {
                 hitStop -= Time.unscaledDeltaTime;
             }

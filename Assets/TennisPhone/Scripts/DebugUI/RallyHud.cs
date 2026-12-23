@@ -214,8 +214,112 @@ namespace TennisPhone
 
         // ---------------------------------------------------------------- Match
 
+        readonly Texture2D[] introLogos = new Texture2D[3];
+        bool introLogosLoaded;
+
+        /// <summary>
+        /// Habillage du survol d'ouverture, comme un générique de retransmission : le nom du tournoi
+        /// et l'affiche du match en bas à gauche, les trois partenaires en bas à droite. Rien d'autre.
+        /// </summary>
+        void DrawIntro(MatchEngine engine)
+        {
+            float time = rally.IntroTime;
+            float alpha = Mathf.Clamp01((time - 0.5f) / 0.6f) * Mathf.Clamp01((RallyController.IntroDuration - 0.4f - time) / 0.7f);
+            if (alpha <= 0f)
+            {
+                return;
+            }
+
+            HudSkin.Alpha = alpha;
+            float slide = (1f - Mathf.Clamp01((time - 0.5f) / 0.7f)) * 28f;
+            Color ink = Palette.WithAlpha(Palette.Encre, 0.86f);
+
+            // L'affiche : tournoi, lieu, joueurs.
+            var card = new Rect(Margin + 12f - slide, ReferenceHeight - Margin - 144f, 500f, 132f);
+            HudSkin.Panel(card, ink, 16f);
+            HudSkin.Panel(new Rect(card.x, card.y + 18f, 6f, card.height - 36f), Palette.Moutarde, 3f);
+            HudSkin.Label(new Rect(card.x + 26f, card.y + 12f, card.width - 40f, 22f), "EN DIRECT  ·  COURT CENTRAL",
+                HudSkin.Text(HudFont.SemiBold, 14, TextAnchor.MiddleLeft), Palette.Moutarde);
+            HudSkin.Label(new Rect(card.x + 24f, card.y + 30f, card.width - 40f, 56f), "DIGITAL OPEN",
+                HudSkin.Text(HudFont.ExtraBold, 46, TextAnchor.MiddleLeft), Palette.Creme);
+
+            GUIStyle names = HudSkin.Text(HudFont.ExtraBold, 21, TextAnchor.MiddleLeft);
+            GUIStyle versus = HudSkin.Text(HudFont.SemiBold, 15, TextAnchor.MiddleLeft);
+            float x = card.x + 26f;
+            float y = card.y + 90f;
+            for (int team = 0; team < 2; team++)
+            {
+                HudSkin.Panel(new Rect(x, y + 9f, 12f, 12f), TeamColor(team), 6f);
+                x += 20f;
+                string name = rally.TeamName(team);
+                float w = HudSkin.Measure(name, names).x;
+                HudSkin.Label(new Rect(x, y, w + 8f, 30f), name, names, Palette.Blanc);
+                x += w + 14f;
+                if (team == 0)
+                {
+                    HudSkin.Label(new Rect(x, y + 1f, 30f, 30f), "vs", versus, Palette.Moutarde);
+                    x += HudSkin.Measure("vs", versus).x + 14f;
+                }
+            }
+
+            // Les partenaires : les trois logos, clairs sur fond sombre.
+            if (!introLogosLoaded)
+            {
+                introLogosLoaded = true;
+                introLogos[0] = Resources.Load<Texture2D>("Textures/logo_deloitte_digital");
+                introLogos[1] = Resources.Load<Texture2D>("Textures/logo_pierre_fabre");
+                introLogos[2] = Resources.Load<Texture2D>("Textures/logo_polaris");
+            }
+
+            const float logoHeight = 40f;
+            const float gap = 30f;
+            float total = 0f;
+            foreach (Texture2D logo in introLogos)
+            {
+                if (logo != null)
+                {
+                    total += logoHeight * SignBuilder.LogoAspect(logo.name) + gap;
+                }
+            }
+
+            if (total > 0f)
+            {
+                var band = new Rect(width - Margin - 12f - total - 14f + slide, ReferenceHeight - Margin - 82f, total + 14f, 70f);
+                HudSkin.Panel(band, ink, 16f);
+                float lx = band.x + gap * 0.5f + 7f;
+                Color previous = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                foreach (Texture2D logo in introLogos)
+                {
+                    if (logo == null)
+                    {
+                        continue;
+                    }
+
+                    float w = logoHeight * SignBuilder.LogoAspect(logo.name);
+                    GUI.DrawTexture(new Rect(lx, band.y + (band.height - logoHeight) * 0.5f, w, logoHeight), logo, ScaleMode.StretchToFill, true);
+                    lx += w + gap;
+                }
+
+                GUI.color = previous;
+            }
+
+            HudSkin.Alpha = 1f;
+        }
+
         void DrawMatch(MatchEngine engine)
         {
+            if (rally.IntroActive)
+            {
+                DrawIntro(engine);
+                if (rally.Paused)
+                {
+                    DrawPause();
+                }
+
+                return;
+            }
+
             if (rally.ViewCount == 2)
             {
                 // Trait de séparation entre les deux vues.
@@ -609,7 +713,7 @@ namespace TennisPhone
             if (brandLogo != null)
             {
                 const float logoHeight = 58f;
-                GUI.DrawTexture(new Rect(x - 2f, y + 2f, logoHeight * brandLogo.width / brandLogo.height, logoHeight), brandLogo,
+                GUI.DrawTexture(new Rect(x - 2f, y + 2f, logoHeight * SignBuilder.LogoAspect(brandLogo.name), logoHeight), brandLogo,
                     ScaleMode.StretchToFill, true);
                 return;
             }
